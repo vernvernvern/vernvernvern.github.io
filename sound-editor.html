@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <title>Sound editor</title>
+  <meta name="description" content="Edit the sounds on this site.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffc21a">
+  <meta name="referrer" content="no-referrer">
+  <!-- The GitHub key is used on this page, so only this site's own code can run, and it can only talk to GitHub. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="preload" href="fonts/rubik.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/soundboard.css">
+  <link rel="stylesheet" href="css/sound-editor.css">
+</head>
+
+<body>
+  <header>
+    <h1>Sound editor</h1>
+    <div class="speaker" aria-hidden="true"></div>
+  </header>
+
+  <div class="screen">
+    <div class="title"><span id="name">No sound open</span><span id="length"></span></div>
+    <div id="wave" hidden>
+      <canvas id="canvas"></canvas>
+      <div class="handle" id="handle-start" role="slider" tabindex="0" aria-label="Start of the part"></div>
+      <div class="handle" id="handle-end" role="slider" tabindex="0" aria-label="End of the part"></div>
+    </div>
+    <input id="scroll" type="range" min="0" max="1000" value="0" aria-label="Move along the sound" hidden>
+    <p id="message" role="status">Choose a sound to edit</p>
+  </div>
+  <noscript><p>The sound editor needs JavaScript. Turn it on in your browser settings, then reload.</p></noscript>
+
+  <main id="library" class="panel">
+    <div class="row">
+      <label class="key small">Open from this device
+        <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a" class="visually-hidden">
+      </label>
+      <button class="key small" type="button" id="back" hidden>Back</button>
+    </div>
+    <label class="field">Find a sound
+      <input id="search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </label>
+    <ul id="sounds"></ul>
+  </main>
+
+  <main id="editor" class="panel" hidden>
+    <div class="marks">
+      <div class="mark" role="group" aria-label="Start">
+        <button class="key small" type="button" data-nudge="a,-1" aria-label="Start earlier">−</button>
+        <div><span>Start</span><output id="start"></output></div>
+        <button class="key small" type="button" data-nudge="a,1" aria-label="Start later">+</button>
+      </div>
+      <div class="mark" role="group" aria-label="End">
+        <button class="key small" type="button" data-nudge="b,-1" aria-label="End earlier">−</button>
+        <div><span>End</span><output id="end"></output></div>
+        <button class="key small" type="button" data-nudge="b,1" aria-label="End later">+</button>
+      </div>
+    </div>
+
+    <div class="transport">
+      <button class="key small" type="button" id="play">Play</button>
+      <button class="key small" type="button" id="undo">Undo</button>
+      <button class="key small" type="button" id="redo">Redo</button>
+      <button class="key small" type="button" id="all">Select all</button>
+      <button class="key small" type="button" id="zoom-in">Zoom in</button>
+      <button class="key small" type="button" id="zoom-out">Zoom out</button>
+    </div>
+
+    <div class="edits">
+      <button class="key small dark" type="button" data-edit="keep">Keep part</button>
+      <button class="key small dark" type="button" data-edit="remove">Delete part</button>
+      <button class="key small dark" type="button" data-edit="copy">Copy part</button>
+      <button class="key small dark" type="button" data-edit="paste">Paste after</button>
+      <button class="key small dark" type="button" data-edit="fadeIn">Fade in</button>
+      <button class="key small dark" type="button" data-edit="fadeOut">Fade out</button>
+      <button class="key small dark" type="button" data-edit="louder">Louder</button>
+      <button class="key small dark" type="button" data-edit="quieter">Quieter</button>
+      <button class="key small dark" type="button" data-edit="loudest">Loudest</button>
+      <button class="key small dark" type="button" data-edit="slower">Slower</button>
+      <button class="key small dark" type="button" data-edit="faster">Faster</button>
+      <button class="key small dark" type="button" data-edit="reverse">Reverse</button>
+    </div>
+
+    <div class="save">
+      <label class="field">File name
+        <input id="filename" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <label class="field">Type
+        <select id="type">
+          <option value="mp3">MP3</option>
+          <option value="wav">WAV</option>
+        </select>
+      </label>
+      <button class="key small save-key" type="button" id="save">Save to site</button>
+      <button class="key small" type="button" id="download">Download</button>
+      <button class="key small" type="button" id="open">Open another</button>
+    </div>
+  </main>
+
+  <section id="github" class="panel" aria-labelledby="github-title" hidden>
+    <h2 id="github-title">Connect GitHub</h2>
+    <div id="github-setup">
+      <p>To save to the site, the editor needs a key from your GitHub account. You do this once on each device.</p>
+      <ol>
+        <li><a id="key-link" target="_blank" rel="noopener">Open the GitHub key page</a> and sign in.</li>
+        <li>Under Repository access, choose <b>Only select repositories</b>. Then choose <b id="repo-name"></b>.</li>
+        <li>Under Permissions, make sure that Contents is <b>Read and write</b>.</li>
+        <li>Press <b>Generate token</b>, then copy the key.</li>
+        <li>Paste the key here.</li>
+      </ol>
+      <form id="key-form">
+        <input type="text" name="username" autocomplete="username" value="GitHub key for sound editor" hidden>
+        <label class="field">GitHub key
+          <input id="key" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
+        </label>
+        <button class="key small save-key" type="submit">Connect</button>
+      </form>
+      <p>The key stays in this browser. The editor sends it only to GitHub. Do not share it.</p>
+    </div>
+    <div id="github-ready" hidden>
+      <p>This browser has a key and can save to the site.</p>
+      <button class="key small" type="button" id="forget">Remove the key</button>
+    </div>
+  </section>
+
+  <div id="toast" aria-hidden="true" hidden></div>
+
+  <script src="js/sound-editor.js"></script>
+</body>
+
+</html>

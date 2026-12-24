@@ -1,0 +1,410 @@
+/* Sound editor. Loads after soundboard.css, which holds the colours, fonts, screen and keys. */
+
+[hidden] {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.title {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  font: 1.75rem/1.15 VT323, monospace;
+}
+
+#name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#length {
+  flex: none;
+}
+
+#message {
+  margin: 6px 0 0;
+  min-height: 2.3em;
+  font: 1.375rem/1.15 VT323, monospace;
+}
+
+#wave {
+  position: relative;
+  height: clamp(150px, 24vh, 260px);
+  margin: 6px 0 4px;
+  touch-action: pan-y;
+  cursor: ew-resize;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* A line with a grip. The line is the exact edge of the part. */
+.handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0;
+  outline: 0;
+}
+
+.handle::before {
+  content: "";
+  position: absolute;
+  inset: 0 -1px;
+  background: var(--red);
+}
+
+.handle::after {
+  content: "";
+  position: absolute;
+  width: 20px;
+  height: 30px;
+  background: var(--red);
+}
+
+#handle-start::after {
+  left: -1px;
+  top: 0;
+  border-radius: 0 0 12px 0;
+}
+
+#handle-end::after {
+  right: -1px;
+  bottom: 0;
+  border-radius: 12px 0 0 0;
+}
+
+.handle:focus-visible::after {
+  outline: 3px solid #2456d6;
+  outline-offset: 2px;
+}
+
+#scroll {
+  display: block;
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  background: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+#scroll::-webkit-slider-runnable-track {
+  height: 10px;
+  background: repeating-linear-gradient(90deg, rgb(38 48 26 / 0.3) 0 6px, transparent 6px 9px);
+}
+
+#scroll::-moz-range-track {
+  height: 10px;
+  background: repeating-linear-gradient(90deg, rgb(38 48 26 / 0.3) 0 6px, transparent 6px 9px);
+}
+
+#scroll::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 54px;
+  height: 24px;
+  margin-top: -7px;
+  border-radius: 4px;
+  background: var(--lcd-ink);
+}
+
+#scroll::-moz-range-thumb {
+  width: 54px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--lcd-ink);
+}
+
+#scroll:focus-visible {
+  outline: 3px solid #2456d6;
+}
+
+.panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 18px;
+  max-height: none;
+  padding-bottom: 7px;
+}
+
+.key.small {
+  min-height: 46px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  box-shadow: 0 5px 0 var(--side);
+  container-type: normal;
+  font-size: 1rem;
+  position: relative;
+}
+
+.key.small:active,
+.key.small.playing {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 var(--side);
+}
+
+.key.small:disabled {
+  --top: #ffe08a;
+  color: rgb(43 23 54 / 0.55);
+  cursor: default;
+  transform: none;
+}
+
+.key.small:focus-within {
+  outline: 4px solid #2456d6;
+  outline-offset: 3px;
+}
+
+.key.small:focus:not(:focus-visible) {
+  outline: 0;
+}
+
+.key.dark {
+  --top: var(--ink);
+  --side: var(--ink-shade);
+  color: #fff;
+}
+
+.key.save-key {
+  --top: var(--red);
+  --side: var(--red-shade);
+  color: #fff;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 10px;
+}
+
+.row .key {
+  flex: 1 1 140px;
+}
+
+.marks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.mark {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mark .key {
+  width: 46px;
+  font-size: 1.5rem;
+}
+
+.mark div {
+  text-align: center;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.mark output {
+  display: block;
+  font: 1.5rem/1 VT323, monospace;
+}
+
+.transport,
+.edits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 10px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 700;
+}
+
+.field input,
+.field select {
+  width: 100%;
+  height: 46px;
+  padding: 0 12px;
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: 500 1rem Rubik, system-ui, sans-serif;
+}
+
+.field :focus-visible {
+  outline: 4px solid #2456d6;
+  outline-offset: 2px;
+}
+
+.save {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 90px;
+  gap: 14px 10px;
+}
+
+.save .field:first-child {
+  grid-column: span 2;
+}
+
+.save-key {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+#open {
+  grid-column: span 2;
+}
+
+#sounds {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 0 20px;
+}
+
+#sounds button {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 4px;
+  border: 0;
+  border-bottom: 2px solid var(--case-shade);
+  background: none;
+  color: var(--ink);
+  font: 500 1.0625rem/1.2 Rubik, system-ui, sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+#sounds button:hover,
+#sounds button:active {
+  background: #ffe08a;
+}
+
+#sounds button:focus-visible {
+  outline: 4px solid #2456d6;
+}
+
+#sounds .type {
+  font-size: 0.875rem;
+}
+
+#github {
+  max-width: 70ch;
+  gap: 14px;
+  padding-top: 18px;
+  border-top: 5px solid var(--ink);
+  line-height: 1.45;
+}
+
+#github h2 {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+#github p {
+  margin: 0;
+}
+
+#github ol {
+  margin: 14px 0;
+  padding-left: 1.4em;
+}
+
+#github li + li {
+  margin-top: 8px;
+}
+
+#github a {
+  color: inherit;
+  font-weight: 700;
+}
+
+#key-form {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+#github-ready .key {
+  margin-top: 14px;
+}
+
+#toast {
+  position: fixed;
+  z-index: 1;
+  left: 14px;
+  right: 14px;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 10px 14px;
+  border: 5px solid var(--ink);
+  border-radius: 12px;
+  background: var(--lcd);
+  color: var(--lcd-ink);
+  font: 1.375rem/1.15 VT323, monospace;
+  pointer-events: none;
+}
+
+@media (min-width: 700px) {
+  .marks {
+    max-width: 520px;
+    gap: 40px;
+  }
+
+  .transport,
+  .edits {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .save {
+    grid-template-columns: minmax(0, 1fr) 100px auto auto auto;
+    align-items: end;
+  }
+
+  .save .field:first-child,
+  .save-key,
+  #open {
+    grid-column: auto;
+  }
+
+  .save .key {
+    padding-inline: 18px;
+  }
+
+  .save-key {
+    max-width: 340px;
+  }
+}
