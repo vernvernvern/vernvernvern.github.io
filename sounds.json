@@ -1,0 +1,4 @@
+---
+# GitHub Pages fills in this list from the snd/ folder each time the site is published.
+---
+{% assign sounds = site.static_files | where_exp: "file", "file.path contains '/snd/'" %}{{ sounds | map: "path" | jsonify }}
