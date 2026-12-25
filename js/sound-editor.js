@@ -353,6 +353,7 @@
   const peakCache = new WeakMap();
   const BLOCK = 256;
   let drag = null;
+  let pinch = null;
 
   // The highest level in each block of samples, so that a long sound draws fast
   function blocks(channels) {
@@ -495,7 +496,7 @@
   // Touch anywhere on the wave of the chosen track: the nearest edge moves.
   function startEdge(event, wave) {
     const track = current();
-    if (event.button || drag || busy || !track.channels) return;
+    if (event.button || drag || pinch || busy || !track.channels) return;
     const box = wave.getBoundingClientRect();
     const perPixel = (view.b - view.a) / box.width;
     const place = e => view.a + (e.clientX - box.left) * perPixel - track.offset;
@@ -513,7 +514,7 @@
   // Drag the name of a track to move the track in time.
   function startMove(event, id, name) {
     const track = tracks.find(t => t.id === id);
-    if (event.button || drag || busy || !canMove(track)) return;
+    if (event.button || drag || pinch || busy || !canMove(track)) return;
     const perPixel = (view.b - view.a) / name.getBoundingClientRect().width;
     const before = snapshot();
     const edges = [0, ...filled().filter(t => t !== track).flatMap(t => [t.offset, t.offset + size(t)])];
@@ -542,6 +543,45 @@
     };
     name.setPointerCapture(event.pointerId);
   }
+
+  // Two fingers: spread or pinch to zoom, move both to go along the sound.
+  // These are touch events, because only they can stop the page from scrolling at the same time.
+  function fingers(event) {
+    const box = $('lanes').getBoundingClientRect();
+    const [one, two] = event.touches;
+    return {
+      middle: ((one.clientX + two.clientX) / 2 - box.left) / box.width, // 0 is the left of the screen, 1 is the right
+      apart: Math.max(20, Math.hypot(one.clientX - two.clientX, one.clientY - two.clientY)),
+    };
+  }
+
+  function startPinch(event) {
+    if (event.touches.length !== 2 || !contentEnd()) return;
+    if (event.cancelable) event.preventDefault();
+    if (drag) {
+      const { before } = drag; // the first finger was part of the pinch, not an edit
+      drag = null;
+      restore(before);
+    }
+    const { middle, apart } = fingers(event);
+    const length = view.b - view.a;
+    pinch = { apart, length, at: view.a + middle * length };
+  }
+
+  function movePinch(event) {
+    if (!pinch || event.touches.length !== 2) return;
+    if (event.cancelable) event.preventDefault();
+    const { middle, apart } = fingers(event);
+    const length = clamp(pinch.length * pinch.apart / apart, RATE / 20, timeline());
+    moveView(pinch.at - middle * length, length); // the same sound stays under the fingers
+    refresh();
+  }
+
+  const endPinch = event => { if (event.touches.length < 2) pinch = null; };
+  $('lanes').addEventListener('touchstart', startPinch, { passive: false });
+  $('lanes').addEventListener('touchmove', movePinch, { passive: false });
+  $('lanes').addEventListener('touchend', endPinch);
+  $('lanes').addEventListener('touchcancel', endPinch);
 
   function refresh() {
     const track = current();
@@ -916,7 +956,7 @@
       $('sounds-panel').open = false; // make room for the tools
       scrollTo(0, 0);
     }
-    say(tracks.length > 1 ? `Track ${number} is ready. Drag its name to move it in time` : 'Drag the red edges to choose a part');
+    say(tracks.length > 1 ? `Track ${number} is ready. Drag its name to move it in time` : `Drag the red edges to choose a part${matchMedia('(pointer: coarse)').matches ? '. Pinch to zoom' : ''}`);
   }
 
   $('file').addEventListener('change', () => {
