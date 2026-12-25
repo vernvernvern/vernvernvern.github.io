@@ -55,4 +55,201 @@
     });
     show(null);
   });
+
+  // Move keys: drag a key to a new place. The order is kept in this browser only.
+  const STORE = 'soundboard-order';
+  const EDGE = 70; // px from the top or bottom of the window where a drag scrolls the page
+  const board = document.querySelector('main');
+  const moveButton = document.getElementById('move');
+  const resetButton = document.getElementById('reset-order');
+  const moveBar = document.getElementById('move-bar');
+  const original = [...board.querySelectorAll('.key')];
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let order = original;
+  let moving = false;
+  let drag = null;
+
+  const idOf = key => key.dataset.sound || key.id;
+  const nameOf = key => key.querySelector('.label').textContent;
+  const isOriginal = () => order.every((key, i) => key === original[i]);
+
+  function loadOrder() {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(STORE));
+    } catch (error) {} // storage is off, or the value is damaged
+    if (!Array.isArray(saved)) return original;
+    const keys = [...new Set(saved)].map(id => original.find(key => idOf(key) === id)).filter(Boolean);
+    // A key added to the page after the save goes next to the key that it follows on the page.
+    original.forEach((key, i) => {
+      if (!keys.includes(key)) keys.splice(i ? keys.indexOf(original[i - 1]) + 1 : 0, 0, key);
+    });
+    return keys;
+  }
+
+  function saveOrder() {
+    try {
+      if (isOriginal()) localStorage.removeItem(STORE);
+      else localStorage.setItem(STORE, JSON.stringify(order.map(idOf)));
+      return true;
+    } catch (error) {
+      now.textContent = "Can't save the order";
+      return false;
+    }
+  }
+
+  // Changes the layout, then slides each key from its old place to its new one.
+  function slide(change, except) {
+    const before = new Map(original.map(key => [key, key.getBoundingClientRect()]));
+    change();
+    if (reducedMotion.matches) return;
+    original.forEach(key => {
+      if (key === except) return;
+      key.getAnimations().forEach(animation => { if (animation.id === 'slide') animation.cancel(); });
+      const from = before.get(key);
+      const to = key.getBoundingClientRect();
+      const x = from.left - to.left;
+      const y = from.top - to.top;
+      if (Math.abs(x) < 1 && Math.abs(y) < 1) return;
+      key.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }],
+        { id: 'slide', duration: 160, easing: 'ease-out' });
+    });
+  }
+
+  function placeKeys() {
+    const focused = document.activeElement;
+    const scroll = window.scrollY;
+    original.forEach(key => { key.style.order = ''; });
+    board.append(...order);
+    if (window.scrollY !== scroll) window.scrollTo(0, scroll); // the board was empty for a moment, so the page got shorter
+    if (board.contains(focused)) focused.focus({ preventScroll: true });
+    resetButton.hidden = !moving || isOriginal();
+  }
+
+  function moveTo(key, index) {
+    order = order.filter(other => other !== key);
+    order.splice(index, 0, key);
+  }
+
+  function announce(key) {
+    now.textContent = `${order.indexOf(key) + 1}/${order.length} ${nameOf(key)}`;
+  }
+
+  function updateDrag() {
+    const { key, slots, pointer, grab } = drag;
+    const box = board.getBoundingClientRect();
+    const x = pointer.x - box.left - grab.x;
+    const y = pointer.y - box.top - grab.y;
+    const distance = slot => Math.hypot(slot.x - x, slot.y - y);
+    const target = slots.reduce((best, slot, i) => (distance(slot) < distance(slots[best]) ? i : best), 0);
+    if (target !== order.indexOf(key)) {
+      moveTo(key, target);
+      // Only the CSS order changes here. If the key moves in the page itself, the browser can end the drag.
+      slide(() => order.forEach((other, i) => { other.style.order = i; }), key);
+      announce(key);
+    }
+    key.style.transform = `translate(${x - slots[target].x}px, ${y - slots[target].y}px) scale(1.06)`;
+  }
+
+  function scrollAtEdge() {
+    if (!drag) return;
+    const bottom = moveBar.getBoundingClientRect().top;
+    const { y } = drag.pointer;
+    const past = y < EDGE ? y - EDGE : Math.max(0, y - (bottom - EDGE));
+    if (past) {
+      const start = window.scrollY;
+      window.scrollBy(0, Math.max(-12, Math.min(12, past / 5)));
+      if (window.scrollY !== start) updateDrag();
+    }
+    drag.frame = requestAnimationFrame(scrollAtEdge);
+  }
+
+  function endDrag(event) {
+    if (!drag || (event && event.pointerId !== drag.id)) return;
+    const { key, frame: dragFrame } = drag;
+    drag = null;
+    cancelAnimationFrame(dragFrame);
+    slide(() => {
+      key.classList.remove('dragging');
+      key.style.transform = '';
+      placeKeys();
+    });
+    saveOrder();
+  }
+
+  board.addEventListener('pointerdown', event => {
+    const key = event.target.closest('.key');
+    if (!moving || drag || !key || event.button !== 0) return;
+    original.forEach(other => other.getAnimations().forEach(animation => animation.finish()));
+    const box = board.getBoundingClientRect();
+    // All places have the same size, so they stay correct while the keys change places.
+    const slots = order.map(other => {
+      const rect = other.getBoundingClientRect();
+      return { x: rect.left - box.left, y: rect.top - box.top };
+    });
+    const slot = slots[order.indexOf(key)];
+    drag = {
+      id: event.pointerId,
+      key,
+      slots,
+      pointer: { x: event.clientX, y: event.clientY },
+      grab: { x: event.clientX - box.left - slot.x, y: event.clientY - box.top - slot.y },
+    };
+    key.setPointerCapture(event.pointerId);
+    key.classList.add('dragging');
+    announce(key);
+    updateDrag();
+    drag.frame = requestAnimationFrame(scrollAtEdge);
+  });
+  board.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    drag.pointer = { x: event.clientX, y: event.clientY };
+    updateDrag();
+  });
+  board.addEventListener('pointerup', endDrag);
+  board.addEventListener('pointercancel', endDrag);
+
+  // While keys are moved, a press must not play a sound.
+  board.addEventListener('click', event => {
+    if (moving) event.stopPropagation();
+  }, true);
+
+  // The arrow keys move the key that has the focus.
+  board.addEventListener('keydown', event => {
+    const key = event.target.closest('.key');
+    if (!moving || drag || !key) return;
+    const columns = getComputedStyle(board).gridTemplateColumns.split(' ').length;
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const index = order.indexOf(key) + step;
+    if (index < 0 || index >= order.length) return;
+    moveTo(key, index);
+    slide(placeKeys);
+    key.scrollIntoView({ block: 'nearest' });
+    announce(key);
+    saveOrder();
+  });
+
+  moveButton.addEventListener('click', () => {
+    endDrag();
+    if (!moving) document.getElementById('stop').click();
+    moving = !moving;
+    document.body.classList.toggle('moving', moving);
+    moveButton.textContent = moving ? 'Done' : 'Move keys';
+    resetButton.hidden = !moving || isOriginal();
+    now.textContent = moving ? 'Drag a key to move it' : 'Press a key';
+  });
+
+  resetButton.addEventListener('click', () => {
+    endDrag();
+    order = [...original];
+    slide(placeKeys);
+    moveButton.focus({ preventScroll: true }); // the reset button is now hidden
+    if (saveOrder()) now.textContent = 'Original order';
+  });
+
+  order = loadOrder();
+  if (!isOriginal()) placeKeys();
+  moveBar.hidden = false;
 })();

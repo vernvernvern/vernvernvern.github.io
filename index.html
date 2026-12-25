@@ -1,6 +1,6 @@
 ---
 # Add 1 for each change to the soundboard. The page shows this number, and browsers then load the new files.
-version: 3
+version: 4
 ---
 <!doctype html>
 <html lang="en">
@@ -35,7 +35,8 @@ version: 3
   <noscript><p>This soundboard needs JavaScript. Turn it on in your browser settings, then reload.</p></noscript>
 
   <!-- To add a sound: put the file in snd/, then copy one button and change data-sound and the label.
-       With no picture, use class="key key-word". -->
+       With no picture, use class="key key-word".
+       This is the original order. If a person moved the keys, js/soundboard.js puts them in that person's order. -->
   <main>
     <button class="key" type="button" data-sound="snd/RecordScratch.mp3">
       <img src="img/keys/record.webp" alt="">
@@ -104,6 +105,11 @@ version: 3
       <span class="label">Stop</span>
     </button>
   </main>
+
+  <footer id="move-bar" hidden>
+    <button class="bar-button" type="button" id="move">Move keys</button>
+    <button class="bar-button" type="button" id="reset-order" hidden>Original order</button>
+  </footer>
 
   <script src="js/soundboard.js?v={{ page.version }}"></script>
 </body>
