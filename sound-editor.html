@@ -24,81 +24,97 @@
   </header>
 
   <div class="screen">
-    <div class="title"><span id="name">No sound open</span><span id="length"></span></div>
-    <div id="wave" hidden>
-      <canvas id="canvas"></canvas>
-      <div class="handle" id="handle-start" role="slider" tabindex="0" aria-label="Start of the part"></div>
-      <div class="handle" id="handle-end" role="slider" tabindex="0" aria-label="End of the part"></div>
-    </div>
+    <div class="title"><span id="title"></span><span id="length"></span></div>
+    <div id="lanes"></div>
     <input id="scroll" type="range" min="0" max="1000" value="0" aria-label="Move along the sound" hidden>
     <p id="message" role="status">Choose a sound to edit</p>
   </div>
   <noscript><p>The sound editor needs JavaScript. Turn it on in your browser settings, then reload.</p></noscript>
 
-  <main id="library" class="panel">
-    <div class="row">
-      <label class="key small">Open from this device
-        <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a" class="visually-hidden">
-      </label>
-      <button class="key small" type="button" id="back" hidden>Back</button>
+  <main class="panel desk">
+    <div class="load">
+      <button class="key small" type="button" id="add">Add track</button>
+      <details id="sounds-panel" open>
+        <summary class="key small" id="sounds-for">Sound for track 1</summary>
+        <div class="sounds-box">
+          <label class="field">Find a sound
+            <input id="search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </label>
+          <ul id="sounds"></ul>
+          <label class="key small">Open from this device
+            <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a" class="visually-hidden">
+          </label>
+        </div>
+      </details>
     </div>
-    <label class="field">Find a sound
-      <input id="search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false">
-    </label>
-    <ul id="sounds"></ul>
-  </main>
 
-  <main id="editor" class="panel" hidden>
-    <div class="marks">
-      <div class="mark" role="group" aria-label="Start">
-        <button class="key small" type="button" data-nudge="a,-1" aria-label="Start earlier">−</button>
-        <div><span>Start</span><output id="start"></output></div>
-        <button class="key small" type="button" data-nudge="a,1" aria-label="Start later">+</button>
+    <div class="panel tools">
+      <div class="transport">
+        <button class="key small" type="button" id="play-all">Play all</button>
+        <button class="key small" type="button" id="play-part">Play part</button>
+        <button class="key small" type="button" id="all">Select all</button>
+        <button class="key small" type="button" id="undo">Undo</button>
+        <button class="key small" type="button" id="redo">Redo</button>
+        <button class="key small" type="button" id="zoom-in">Zoom in</button>
+        <button class="key small" type="button" id="zoom-out">Zoom out</button>
       </div>
-      <div class="mark" role="group" aria-label="End">
-        <button class="key small" type="button" data-nudge="b,-1" aria-label="End earlier">−</button>
-        <div><span>End</span><output id="end"></output></div>
-        <button class="key small" type="button" data-nudge="b,1" aria-label="End later">+</button>
+
+      <section class="track" aria-labelledby="track-title">
+        <h2 id="track-title">Track 1</h2>
+        <div class="marks">
+          <div class="mark" role="group" aria-label="Start of the part">
+            <button class="key small" type="button" data-nudge="a,-1" aria-label="Start earlier">−</button>
+            <div><span>Start</span><output id="start"></output></div>
+            <button class="key small" type="button" data-nudge="a,1" aria-label="Start later">+</button>
+          </div>
+          <div class="mark" role="group" aria-label="End of the part">
+            <button class="key small" type="button" data-nudge="b,-1" aria-label="End earlier">−</button>
+            <div><span>End</span><output id="end"></output></div>
+            <button class="key small" type="button" data-nudge="b,1" aria-label="End later">+</button>
+          </div>
+          <div class="mark" role="group" aria-label="Position of the track">
+            <button class="key small" type="button" data-shift="-1" aria-label="Move track earlier">−</button>
+            <div><span>Position</span><output id="position"></output></div>
+            <button class="key small" type="button" data-shift="1" aria-label="Move track later">+</button>
+          </div>
+          <label class="volume">Volume
+            <input id="volume" type="range" min="0" max="100" value="100">
+          </label>
+        </div>
+        <div class="edits">
+          <button class="key small dark" type="button" data-edit="keep">Keep part</button>
+          <button class="key small dark" type="button" data-edit="remove">Delete part</button>
+          <button class="key small dark" type="button" data-edit="copy">Copy part</button>
+          <button class="key small dark" type="button" data-edit="paste">Paste after</button>
+          <button class="key small dark" type="button" data-edit="fadeIn">Fade in</button>
+          <button class="key small dark" type="button" data-edit="fadeOut">Fade out</button>
+          <button class="key small dark" type="button" data-edit="louder">Louder</button>
+          <button class="key small dark" type="button" data-edit="quieter">Quieter</button>
+          <button class="key small dark" type="button" data-edit="loudest">Loudest</button>
+          <button class="key small dark" type="button" data-edit="slower">Slower</button>
+          <button class="key small dark" type="button" data-edit="faster">Faster</button>
+          <button class="key small dark" type="button" data-edit="reverse">Reverse</button>
+        </div>
+        <div class="row">
+          <button class="key small" type="button" id="mute">Mute</button>
+          <button class="key small" type="button" id="remove">Remove track</button>
+        </div>
+      </section>
+
+      <div class="save">
+        <label class="field">File name
+          <input id="filename" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </label>
+        <label class="field">Type
+          <select id="type">
+            <option value="mp3">MP3</option>
+            <option value="wav">WAV</option>
+          </select>
+        </label>
+        <button class="key small save-key" type="button" id="save">Save to site</button>
+        <button class="key small" type="button" id="download">Download</button>
+        <p id="mixed" hidden>All tracks go into one sound file.</p>
       </div>
-    </div>
-
-    <div class="transport">
-      <button class="key small" type="button" id="play">Play</button>
-      <button class="key small" type="button" id="undo">Undo</button>
-      <button class="key small" type="button" id="redo">Redo</button>
-      <button class="key small" type="button" id="all">Select all</button>
-      <button class="key small" type="button" id="zoom-in">Zoom in</button>
-      <button class="key small" type="button" id="zoom-out">Zoom out</button>
-    </div>
-
-    <div class="edits">
-      <button class="key small dark" type="button" data-edit="keep">Keep part</button>
-      <button class="key small dark" type="button" data-edit="remove">Delete part</button>
-      <button class="key small dark" type="button" data-edit="copy">Copy part</button>
-      <button class="key small dark" type="button" data-edit="paste">Paste after</button>
-      <button class="key small dark" type="button" data-edit="fadeIn">Fade in</button>
-      <button class="key small dark" type="button" data-edit="fadeOut">Fade out</button>
-      <button class="key small dark" type="button" data-edit="louder">Louder</button>
-      <button class="key small dark" type="button" data-edit="quieter">Quieter</button>
-      <button class="key small dark" type="button" data-edit="loudest">Loudest</button>
-      <button class="key small dark" type="button" data-edit="slower">Slower</button>
-      <button class="key small dark" type="button" data-edit="faster">Faster</button>
-      <button class="key small dark" type="button" data-edit="reverse">Reverse</button>
-    </div>
-
-    <div class="save">
-      <label class="field">File name
-        <input id="filename" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
-      </label>
-      <label class="field">Type
-        <select id="type">
-          <option value="mp3">MP3</option>
-          <option value="wav">WAV</option>
-        </select>
-      </label>
-      <button class="key small save-key" type="button" id="save">Save to site</button>
-      <button class="key small" type="button" id="download">Download</button>
-      <button class="key small" type="button" id="open">Open another</button>
     </div>
   </main>
 
