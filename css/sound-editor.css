@@ -12,16 +12,6 @@
   clip-path: inset(50%);
 }
 
-/* The version, with the link to the soundboard below it */
-.corner {
-  display: grid;
-  gap: 6px;
-  align-self: flex-start;
-  justify-items: end;
-  font-weight: 700;
-  line-height: 1;
-}
-
 .title {
   display: flex;
   gap: 12px;

@@ -66,6 +66,16 @@ h1 {
   background: radial-gradient(circle, var(--ink) 2.6px, transparent 3.2px) left top / 12px 12px round;
 }
 
+/* The version, with the link to the other page below it */
+.corner {
+  display: grid;
+  gap: 6px;
+  align-self: flex-start;
+  justify-items: end;
+  font-weight: 700;
+  line-height: 1;
+}
+
 /* The link to the other page. The padding makes it easier to tap. */
 .page-link {
   margin: -14px -8px;
