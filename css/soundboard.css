@@ -66,6 +66,21 @@ h1 {
   background: radial-gradient(circle, var(--ink) 2.6px, transparent 3.2px) left top / 12px 12px round;
 }
 
+/* The link to the other page. The padding makes it easier to tap. */
+.page-link {
+  margin: -14px -8px;
+  padding: 14px 8px;
+  color: inherit;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.page-link:focus-visible {
+  outline: 4px solid #2456d6;
+  outline-offset: -4px;
+}
+
 .screen {
   padding: 8px 14px 12px;
   border-radius: 8px;

@@ -1,6 +1,6 @@
 ---
 # Add 1 for each change to the editor. The page shows this number, and browsers then load the new files.
-version: 4
+version: 5
 ---
 <!doctype html>
 <html lang="en">
@@ -25,7 +25,10 @@ version: 4
   <header>
     <h1>Sound editor</h1>
     <div class="speaker" aria-hidden="true"></div>
-    <span id="version" aria-label="Version {{ page.version }}" role="note">v{{ page.version }}</span>
+    <div class="corner">
+      <span id="version" aria-label="Version {{ page.version }}" role="note">v{{ page.version }}</span>
+      <a class="page-link" id="soundboard-link" href="./">Soundboard</a>
+    </div>
   </header>
 
   <div class="screen">
