@@ -208,6 +208,78 @@ main {
   outline-offset: 3px;
 }
 
+/* Move keys: the buttons below the keys. They stay in view while keys are moved. */
+#move-bar {
+  display: flex;
+  justify-content: center;
+  gap: var(--gap);
+}
+
+#move-bar[hidden],
+.bar-button[hidden] {
+  display: none;
+}
+
+.bar-button {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: 700 1rem/1 Rubik, system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bar-button:focus-visible {
+  outline: 4px solid #2456d6;
+  outline-offset: 3px;
+}
+
+.moving #move-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  padding: 10px 0 max(10px, env(safe-area-inset-bottom));
+  background: var(--case);
+}
+
+.moving #move {
+  background: var(--ink);
+  color: #fff;
+}
+
+/* Without this, the browser scrolls the page to follow a key that changed place */
+.moving main {
+  overflow-anchor: none;
+}
+
+.moving .key {
+  outline: 3px dashed #2456d6;
+  outline-offset: -4px;
+  cursor: grab;
+  touch-action: none; /* a finger on a key moves the key, not the page */
+}
+
+.moving .key-word,
+.moving .key-stop {
+  outline-color: #fff;
+}
+
+.moving .key:focus-visible {
+  outline: 4px solid #2456d6;
+  outline-offset: 3px;
+}
+
+.moving .key.dragging {
+  z-index: 2;
+  box-shadow: 0 7px 0 var(--side), 0 18px 24px rgb(43 23 54 / 0.45);
+  cursor: grabbing;
+  transition: none;
+}
+
 noscript p {
   margin: 0;
   font-weight: 700;
