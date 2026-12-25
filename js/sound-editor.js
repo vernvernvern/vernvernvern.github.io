@@ -13,28 +13,46 @@
   const RATE = 44100;
   const NUDGE = RATE / 100;
   const HISTORY_BYTES = 200e6; // a phone closes the page if it uses too much memory
+  const KEY_STEPS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -100, PageUp: 100 };
   const $ = id => document.getElementById(id);
 
   // ---------- State ----------
 
-  let channels = null;          // one Float32Array for each channel; an edit always makes new arrays
-  let part = { a: 0, b: 0 };    // the chosen part, in samples
-  let view = { a: 0, b: 0 };    // what the screen shows, in samples
+  // A track is never changed in place: each change makes a new track and a new list.
+  // channels: one Float32Array for each channel, or null for an empty track. offset: where the track starts, in samples.
+  let nextId = 1;
+  const newTrack = () => ({ id: nextId++, name: '', channels: null, offset: 0, volume: 1, muted: false });
+
+  let tracks = [newTrack()];
+  let active = tracks[0].id;    // the chosen track
+  let parts = {};               // the chosen part of each track, in samples from the start of the track
+  let view = { a: 0, b: RATE }; // what the screen shows, in samples
+  let fit = true;               // show all of the tracks
   let lastHandle = 'a';
   let undo = [];
   let redo = [];
-  let kept = null;              // the channels that were last opened, saved or downloaded
+  let kept = tracks;            // the tracks that were last opened, saved or downloaded
   let clipboard = null;
   let playing = null;
   let audioContext = null;
   let sounds = [];              // file names in the folder
-  let opening = 0;
+  const loading = new Map();    // track id: the newest load for that track
   let busy = false;
   let githubKey = readKey();
 
-  const size = () => channels[0].length;
+  const current = () => tracks.find(t => t.id === active);
+  const size = track => (track.channels ? track.channels[0].length : 0);
+  const part = () => parts[active] || { a: 0, b: 0 };
+  const filled = () => tracks.filter(t => t.channels);
+  const contentEnd = () => Math.max(0, ...filled().map(t => t.offset + size(t)));
+  // With more than one track, leave room at the end to move a track later.
+  const timeline = () => Math.round(contentEnd() * (tracks.length > 1 ? 1.25 : 1)) || RATE;
+  const canMove = track => Boolean(track.channels) && (tracks.length > 1 || track.offset > 0);
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-  const shortest = () => Math.min(NUDGE, size());
+
+  function change(fields, id = active) {
+    tracks = tracks.map(t => (t.id === id ? { ...t, ...fields } : t));
+  }
 
   // The message is on the screen at the top. When that is out of view, also show it at the bottom of the window.
   let toastTimer = 0;
@@ -151,7 +169,7 @@
     },
     copy(list, { a, b }) {
       clipboard = list.map(c => c.slice(a, b));
-      return `Copied ${time(b - a)} s. You can paste it here or in another sound`;
+      return `Copied ${time(b - a)} s. You can paste it in any track`;
     },
     paste(list, { b }) {
       if (!clipboard) return 'Copy a part first';
@@ -190,30 +208,42 @@
 
   // ---------- History ----------
 
-  const snapshot = () => ({ channels, part: { ...part } });
+  const snapshot = () => ({ tracks, active, parts: { ...parts } });
+
+  function remember(before = snapshot()) {
+    undo.push(before);
+    redo = [];
+  }
 
   function trimHistory() {
-    const bytes = () => [...undo, ...redo].reduce((sum, s) => sum + s.channels.length * s.channels[0].length * 4, 0);
+    const bytes = () => {
+      const used = new Set([...undo, ...redo, { tracks }].flatMap(s => s.tracks.flatMap(t => t.channels || [])));
+      return [...used].reduce((sum, c) => sum + c.length * 4, 0);
+    };
     while (undo.length > 1 && bytes() > HISTORY_BYTES) undo.shift();
   }
 
   function restore(state) {
-    const sameLength = size() === state.channels[0].length;
-    channels = state.channels;
-    part = { ...state.part };
-    if (!sameLength) view = { a: 0, b: size() };
+    ({ tracks, active } = state);
+    parts = { ...state.parts };
     refresh();
   }
 
   function edit(name) {
     if (busy) return;
     stop();
-    const result = edits[name](channels, part);
+    const track = current();
+    let result;
+    if (track.channels) result = edits[name](track.channels, part());
+    else if (name === 'paste' && clipboard) {
+      result = { channels: clipboard, part: { a: 0, b: clipboard[0].length }, message: `Pasted ${time(clipboard[0].length)} s` };
+    } else result = 'Choose a sound for this track first';
     if (typeof result === 'string') return say(result);
-    undo.push(snapshot());
-    redo = [];
+    remember();
+    change({ channels: result.channels, name: track.name || 'Pasted part' });
+    parts[active] = result.part;
     trimHistory();
-    restore(result);
+    refresh();
     say(result.message);
   }
 
@@ -225,24 +255,123 @@
     say(message);
   }
 
+  // ---------- Tracks ----------
+
+  function choose(id) {
+    if (id === active) return;
+    if (playing && playing.track) stop();
+    active = id;
+    lastHandle = 'a';
+    refresh();
+    if (!current().channels) $('sounds-panel').open = true;
+  }
+
+  $('add').addEventListener('click', () => {
+    if (busy) return;
+    stop();
+    remember();
+    const track = newTrack();
+    tracks = [...tracks, track];
+    active = track.id;
+    refresh();
+    $('sounds-panel').open = true;
+    say(`Track ${tracks.length} added. Choose a sound for it`);
+  });
+
+  $('remove').addEventListener('click', () => {
+    if (busy || tracks.length === 1) return;
+    stop();
+    remember();
+    const at = tracks.findIndex(t => t.id === active);
+    tracks = tracks.filter(t => t.id !== active);
+    active = tracks[Math.min(at, tracks.length - 1)].id;
+    refresh();
+    say(`Track ${at + 1} removed`);
+  });
+
+  $('mute').addEventListener('click', () => {
+    if (busy) return;
+    stop();
+    remember();
+    change({ muted: !current().muted });
+    refresh();
+    say(`Track ${tracks.findIndex(t => t.id === active) + 1} is ${current().muted ? 'muted' : 'on'}`);
+  });
+
+  // One drag of the volume is one step to undo.
+  let beforeVolume = null;
+  $('volume').addEventListener('input', () => {
+    if (busy) return refresh();
+    stop();
+    beforeVolume = beforeVolume || snapshot();
+    change({ volume: $('volume').value / 100 });
+    refresh();
+  });
+  $('volume').addEventListener('change', () => {
+    if (beforeVolume) remember(beforeVolume);
+    beforeVolume = null;
+    refresh();
+  });
+
+  function shift(id, by) {
+    const track = tracks.find(t => t.id === id);
+    if (busy || !canMove(track) || track.offset + by < 0) return;
+    stop();
+    remember();
+    active = id;
+    change({ offset: track.offset + by });
+    refresh();
+  }
+
+  // All tracks that are not muted, as one sound. If the sum is too loud, all of it gets quieter, so that it does not distort.
+  let lastMix = {};
+  function mix() {
+    if (lastMix.tracks === tracks) return lastMix.channels;
+    const heard = filled().filter(t => !t.muted && t.volume > 0);
+    let channels = null;
+    if (heard.length === 1 && !heard[0].offset && heard[0].volume === 1) channels = heard[0].channels;
+    else if (heard.length) {
+      const length = Math.max(...heard.map(t => t.offset + size(t)));
+      channels = Array.from({ length: Math.max(...heard.map(t => t.channels.length)) }, (_, n) => {
+        const out = new Float32Array(length);
+        for (const { channels: list, offset, volume: gain } of heard) {
+          const from = list[n] || list[0];
+          for (let i = 0; i < from.length; i++) out[offset + i] += from[i] * gain;
+        }
+        return out;
+      });
+      const top = peak(channels, 0, length);
+      if (top > 1) for (const c of channels) for (let i = 0; i < length; i++) c[i] /= top;
+    }
+    lastMix = { tracks, channels };
+    return channels;
+  }
+
   // ---------- Screen ----------
 
-  const canvas = $('canvas');
+  const lanes = new Map(); // track id: the elements for that track
   const peakCache = new WeakMap();
   const BLOCK = 256;
+  let drag = null;
 
   // The highest level in each block of samples, so that a long sound draws fast
-  function blocks() {
+  function blocks(channels) {
     if (!peakCache.has(channels)) {
-      const out = new Float32Array(Math.ceil(size() / BLOCK));
-      for (let i = 0; i < out.length; i++) out[i] = peak(channels, i * BLOCK, Math.min(size(), (i + 1) * BLOCK));
+      const length = channels[0].length;
+      const out = new Float32Array(Math.ceil(length / BLOCK));
+      for (let i = 0; i < out.length; i++) out[i] = peak(channels, i * BLOCK, Math.min(length, (i + 1) * BLOCK));
       peakCache.set(channels, out);
     }
     return peakCache.get(channels);
   }
 
   function draw() {
-    if (!channels || !canvas.clientWidth) return;
+    tracks.forEach(drawLane);
+  }
+
+  function drawLane(track) {
+    const { canvas } = lanes.get(track.id) || {};
+    if (!canvas || !canvas.clientWidth) return;
     const scale = window.devicePixelRatio || 1;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
@@ -255,133 +384,268 @@
     pen.clearRect(0, 0, width, height);
 
     const x = s => (s - view.a) / (view.b - view.a) * width;
-    const from = clamp(x(part.a), 0, width);
-    const to = clamp(x(part.b), 0, width);
-    pen.fillStyle = 'rgb(255 255 255 / 0.32)';
-    pen.fillRect(from, 0, to - from, height);
+    const chosenTrack = track.id === active;
+    const { a: partA, b: partB } = part();
+    const { channels, offset } = track;
 
-    const perBar = (view.b - view.a) / width * 3;
-    const fast = perBar > BLOCK * 2;
-    const list = fast ? blocks() : null;
-    for (let left = 0; left < width; left += 3) {
-      const a = Math.floor(view.a + left / 3 * perBar);
-      const b = Math.min(size(), Math.max(a + 1, Math.floor(a + perBar)));
-      if (a >= size()) break;
-      const top = fast ? peak([list], Math.floor(a / BLOCK), Math.ceil(b / BLOCK)) : peak(channels, a, b);
-      const tall = Math.max(2, Math.min(1, top) * (height - 8));
-      const chosen = left + 1 >= from && left + 1 <= to;
-      pen.fillStyle = chosen ? '#26301a' : 'rgb(38 48 26 / 0.38)';
-      pen.fillRect(left, (height - tall) / 2, 2, tall);
+    if (channels) {
+      const length = size(track);
+      const left = clamp(x(offset), 0, width);
+      pen.fillStyle = 'rgb(38 48 26 / 0.1)';
+      pen.fillRect(left, 0, clamp(x(offset + length), 0, width) - left, height);
+      const from = clamp(x(offset + partA), 0, width);
+      const to = clamp(x(offset + partB), 0, width);
+      if (chosenTrack) {
+        pen.fillStyle = 'rgb(255 255 255 / 0.38)';
+        pen.fillRect(from, 0, to - from, height);
+      }
+      const perBar = (view.b - view.a) / width * 3;
+      const fast = perBar > BLOCK * 2;
+      const list = fast ? blocks(channels) : null;
+      for (let bar = 0; bar < width; bar += 3) {
+        const start = Math.floor(view.a + bar / 3 * perBar) - offset;
+        const a = Math.max(0, start);
+        const b = Math.min(length, Math.max(start + 1, Math.floor(start + perBar)));
+        if (a >= b) continue;
+        const top = fast ? peak([list], Math.floor(a / BLOCK), Math.ceil(b / BLOCK)) : peak(channels, a, b);
+        const tall = Math.max(2, Math.min(1, top * track.volume) * (height - 8));
+        const dark = !track.muted && (!chosenTrack || (bar + 1 >= from && bar + 1 <= to));
+        pen.fillStyle = dark ? '#26301a' : 'rgb(38 48 26 / 0.38)';
+        pen.fillRect(bar, (height - tall) / 2, 2, tall);
+      }
     }
 
-    if (playing) {
+    if (playing && (!playing.track || playing.track === track.id)) {
       const at = x(playing.from + (audioContext.currentTime - playing.since) * RATE);
       pen.fillStyle = '#2456d6';
       pen.fillRect(at - 1.5, 0, 3, height);
     }
 
-    for (const [id, edge] of [['handle-start', 'a'], ['handle-end', 'b']]) {
-      const place = x(part[edge]);
-      const handle = $(id);
-      handle.hidden = place < -0.5 || place > width + 0.5;
+    if (!chosenTrack) return;
+    for (const [handle, edge] of handles) {
+      const place = x(offset + part()[edge]);
+      handle.hidden = !channels || place < -0.5 || place > width + 0.5;
       handle.style.transform = `translateX(${place}px)`;
       handle.setAttribute('aria-valuemin', 0);
-      handle.setAttribute('aria-valuemax', (size() / RATE).toFixed(2));
-      handle.setAttribute('aria-valuenow', (part[edge] / RATE).toFixed(2));
-      handle.setAttribute('aria-valuetext', `${time(part[edge])} seconds`);
+      handle.setAttribute('aria-valuemax', (size(track) / RATE).toFixed(2));
+      handle.setAttribute('aria-valuenow', (part()[edge] / RATE).toFixed(2));
+      handle.setAttribute('aria-valuetext', `${time(part()[edge])} seconds`);
     }
   }
 
+  const handles = [['Start', 'a'], ['End', 'b']].map(([label, edge]) => {
+    const handle = document.createElement('div');
+    handle.className = `handle handle-${label.toLowerCase()}`;
+    handle.tabIndex = 0;
+    handle.setAttribute('role', 'slider');
+    handle.setAttribute('aria-label', `${label} of the part`);
+    handle.addEventListener('keydown', event => {
+      const by = KEY_STEPS[event.key];
+      if (!by || busy) return;
+      event.preventDefault();
+      stepEdge(edge, by * NUDGE);
+    });
+    return [handle, edge];
+  });
+
+  function makeLane(id) {
+    const lane = document.createElement('div');
+    lane.className = 'lane';
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'track-name';
+    const label = document.createElement('span');
+    name.append(label);
+    const wave = document.createElement('div');
+    wave.className = 'wave';
+    const canvas = document.createElement('canvas');
+    wave.append(canvas);
+    lane.append(name, wave);
+
+    name.addEventListener('click', () => choose(id));
+    name.addEventListener('keydown', event => {
+      const by = { ArrowLeft: -1, ArrowRight: 1, PageDown: -100, PageUp: 100 }[event.key];
+      if (!by) return;
+      event.preventDefault();
+      shift(id, by * NUDGE);
+    });
+    name.addEventListener('pointerdown', event => startMove(event, id, name));
+    wave.addEventListener('pointerdown', event => {
+      if (id === active) startEdge(event, wave);
+    });
+    wave.addEventListener('click', () => choose(id));
+    for (const element of [name, wave]) {
+      element.addEventListener('pointermove', event => { if (drag && event.pointerId === drag.id) drag.move(event); });
+      element.addEventListener('pointerup', event => {
+        if (!drag || event.pointerId !== drag.id) return;
+        const { end } = drag;
+        drag = null;
+        if (end) end();
+      });
+      element.addEventListener('pointercancel', event => {
+        if (!drag || event.pointerId !== drag.id) return;
+        const { before } = drag; // it was a page scroll, not an edit
+        drag = null;
+        restore(before);
+      });
+    }
+    return { lane, name, label, wave, canvas };
+  }
+
+  // Touch anywhere on the wave of the chosen track: the nearest edge moves.
+  function startEdge(event, wave) {
+    const track = current();
+    if (event.button || drag || busy || !track.channels) return;
+    const box = wave.getBoundingClientRect();
+    const perPixel = (view.b - view.a) / box.width;
+    const place = e => view.a + (e.clientX - box.left) * perPixel - track.offset;
+    const at = place(event);
+    const { a, b } = part();
+    const edge = Math.abs(at - a) === Math.abs(at - b) ? lastHandle
+      : Math.abs(at - a) < Math.abs(at - b) ? 'a' : 'b';
+    // Near an edge, keep the distance to the finger so that the edge does not jump.
+    const gap = Math.abs(at - part()[edge]) / perPixel < 28 ? part()[edge] - at : 0;
+    drag = { id: event.pointerId, before: snapshot(), move: e => moveEdge(edge, place(e) + gap) };
+    wave.setPointerCapture(event.pointerId);
+    moveEdge(edge, at + gap);
+  }
+
+  // Drag the name of a track to move the track in time.
+  function startMove(event, id, name) {
+    const track = tracks.find(t => t.id === id);
+    if (event.button || drag || busy || !canMove(track)) return;
+    const perPixel = (view.b - view.a) / name.getBoundingClientRect().width;
+    const before = snapshot();
+    const edges = [0, ...filled().filter(t => t !== track).flatMap(t => [t.offset, t.offset + size(t)])];
+    let moved = false;
+    drag = {
+      id: event.pointerId,
+      before,
+      keepView: true,
+      move(e) {
+        const pixels = e.clientX - event.clientX;
+        if (!moved && Math.abs(pixels) < 4) return;
+        if (!moved) stop();
+        moved = true;
+        active = id;
+        let offset = Math.max(0, Math.round((track.offset + pixels * perPixel) / NUDGE) * NUDGE);
+        // Hold at the start or end of another track.
+        const near = edges.find(edge => Math.abs(edge - offset) / perPixel < 6);
+        if (near !== undefined) offset = near;
+        change({ offset }, id);
+        refresh();
+      },
+      end() {
+        if (moved) remember(before);
+        refresh();
+      },
+    };
+    name.setPointerCapture(event.pointerId);
+  }
+
   function refresh() {
-    $('length').textContent = `${time(size())} s`;
-    $('start').textContent = time(part.a);
-    $('end').textContent = time(part.b);
+    const track = current();
+    const number = tracks.indexOf(track) + 1;
+
+    if (!(drag && drag.keepView)) {
+      if (fit) view = { a: 0, b: timeline() };
+      else moveView(view.a, view.b - view.a);
+    }
+
+    for (const [id, { lane }] of lanes) {
+      if (tracks.some(t => t.id === id)) continue;
+      lane.remove();
+      lanes.delete(id);
+    }
+    tracks.forEach((t, i) => {
+      if (!lanes.has(t.id)) lanes.set(t.id, makeLane(t.id));
+      const { lane, name, label, wave } = lanes.get(t.id);
+      if ($('lanes').children[i] !== lane) $('lanes').insertBefore(lane, $('lanes').children[i] || null);
+      label.textContent = `${i + 1} ${t.name || 'Empty'}${t.muted ? ' (muted)' : ''}`;
+      name.setAttribute('aria-pressed', t.id === active);
+      name.classList.toggle('movable', canMove(t));
+      lane.classList.toggle('active', t.id === active);
+      wave.classList.toggle('empty', !t.channels);
+    });
+    $('lanes').dataset.count = contentEnd() ? Math.min(3, tracks.length) : 3; // small lanes until a sound is open
+    const { wave } = lanes.get(active);
+    if (handles[0][0].parentNode !== wave) wave.append(...handles.map(([handle]) => handle));
+
+    $('title').textContent = tracks.length === 1 ? '1 track' : `${tracks.length} tracks`;
+    $('length').textContent = `${time(contentEnd())} s`;
+    $('sounds-for').textContent = `Sound for track ${number}`;
+    $('track-title').textContent = `Track ${number}`;
+    $('start').textContent = time(part().a);
+    $('end').textContent = time(part().b);
+    $('position').textContent = time(track.offset);
+    $('volume').value = track.volume * 100;
+    $('mute').textContent = track.muted ? 'Unmute' : 'Mute';
+    $('remove').disabled = tracks.length === 1;
+    document.querySelectorAll('[data-shift]').forEach(button => { button.disabled = !canMove(track); });
+    $('mixed').hidden = tracks.length === 1;
+
     $('undo').disabled = !undo.length;
     $('redo').disabled = !redo.length;
     const shown = view.b - view.a;
-    const zoomed = shown < size();
-    $('zoom-out').disabled = !zoomed;
-    $('zoom-in').disabled = shown <= RATE / 20;
-    $('scroll').hidden = !zoomed;
-    if (zoomed) $('scroll').value = view.a / (size() - shown) * 1000;
+    $('zoom-out').disabled = fit;
+    $('zoom-in').disabled = shown <= RATE / 20 || !contentEnd();
+    $('scroll').hidden = fit;
+    if (!fit) $('scroll').value = view.a / (timeline() - shown) * 1000;
     draw();
   }
 
   function moveView(start, length) {
-    length = Math.round(clamp(length, Math.min(RATE / 20, size()), size()));
-    const a = Math.round(clamp(start, 0, size() - length));
+    const whole = timeline();
+    length = Math.round(clamp(length, Math.min(RATE / 20, whole), whole));
+    const a = Math.round(clamp(start, 0, whole - length));
     view = { a, b: a + length };
+    fit = length >= whole;
   }
 
   function zoom(factor) {
     const length = (view.b - view.a) * factor;
-    moveView(part[lastHandle] - length / 2, length); // zoom at the edge that was moved last
+    const track = current();
+    const middle = track.channels ? track.offset + part()[lastHandle] : (view.a + view.b) / 2;
+    moveView(middle - length / 2, length); // zoom at the edge that was moved last
     refresh();
   }
 
   function moveEdge(edge, to) {
     stop();
     lastHandle = edge;
-    part[edge] = Math.round(edge === 'a'
-      ? clamp(to, 0, part.b - shortest())
-      : clamp(to, part.a + shortest(), size()));
+    const { a, b } = part();
+    const whole = size(current());
+    const shortest = Math.min(NUDGE, whole);
+    parts[active] = edge === 'a'
+      ? { a: Math.round(clamp(to, 0, b - shortest)), b }
+      : { a, b: Math.round(clamp(to, a + shortest, whole)) };
     refresh();
   }
 
   function stepEdge(edge, by) {
-    moveEdge(edge, part[edge] + by);
-    if (part[edge] < view.a || part[edge] > view.b) {
-      moveView(part[edge] - (view.b - view.a) / 2, view.b - view.a);
+    if (busy || !current().channels) return;
+    moveEdge(edge, part()[edge] + by);
+    const at = current().offset + part()[edge];
+    if (at < view.a || at > view.b) {
+      moveView(at - (view.b - view.a) / 2, view.b - view.a);
       refresh();
     }
   }
 
-  // Touch anywhere on the wave: the nearest edge moves.
-  const wave = $('wave');
-  let drag = null;
-
-  wave.addEventListener('pointerdown', event => {
-    if (event.button || drag || busy) return;
-    const box = wave.getBoundingClientRect();
-    const perPixel = (view.b - view.a) / box.width;
-    const at = view.a + (event.clientX - box.left) * perPixel;
-    const edge = Math.abs(at - part.a) === Math.abs(at - part.b) ? lastHandle
-      : Math.abs(at - part.a) < Math.abs(at - part.b) ? 'a' : 'b';
-    // Near an edge, keep the distance to the finger so that the edge does not jump.
-    const offset = Math.abs(at - part[edge]) / perPixel < 28 ? part[edge] - at : 0;
-    drag = { id: event.pointerId, edge, offset, perPixel, left: box.left, before: { ...part } };
-    wave.setPointerCapture(event.pointerId);
-    moveEdge(edge, at + offset);
-  });
-  wave.addEventListener('pointermove', event => {
-    if (!drag || event.pointerId !== drag.id) return;
-    moveEdge(drag.edge, view.a + (event.clientX - drag.left) * drag.perPixel + drag.offset);
-  });
-  wave.addEventListener('pointerup', event => { if (drag && event.pointerId === drag.id) drag = null; });
-  wave.addEventListener('pointercancel', event => {
-    if (!drag || event.pointerId !== drag.id) return;
-    part = drag.before; // it was a page scroll, not an edit
-    drag = null;
-    refresh();
-  });
-
-  for (const [id, edge] of [['handle-start', 'a'], ['handle-end', 'b']]) {
-    $(id).addEventListener('keydown', event => {
-      const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -100, PageUp: 100 }[event.key];
-      if (!by || busy) return;
-      event.preventDefault();
-      stepEdge(edge, by * NUDGE);
-    });
-  }
-
   document.querySelectorAll('[data-nudge]').forEach(button => {
     const [edge, sign] = button.dataset.nudge.split(',');
-    button.addEventListener('click', () => { if (!busy) stepEdge(edge, sign * NUDGE); });
+    button.addEventListener('click', () => stepEdge(edge, sign * NUDGE));
+  });
+  document.querySelectorAll('[data-shift]').forEach(button => {
+    button.addEventListener('click', () => {
+      const by = button.dataset.shift * NUDGE;
+      shift(active, Math.max(by, -current().offset));
+    });
   });
 
   $('scroll').addEventListener('input', () => {
     const length = view.b - view.a;
-    moveView($('scroll').value / 1000 * (size() - length), length);
+    moveView($('scroll').value / 1000 * (timeline() - length), length);
     draw();
   });
   $('zoom-in').addEventListener('click', () => zoom(1 / 2));
@@ -389,8 +653,8 @@
   $('all').addEventListener('click', () => {
     if (busy) return;
     stop();
-    part = { a: 0, b: size() };
-    view = { ...part };
+    parts[active] = { a: 0, b: size(current()) };
+    fit = true;
     refresh();
   });
   $('undo').addEventListener('click', () => step(undo, redo, 'Undone'));
@@ -398,48 +662,70 @@
   document.querySelectorAll('[data-edit]').forEach(button => {
     button.addEventListener('click', () => edit(button.dataset.edit));
   });
-  new ResizeObserver(draw).observe(wave);
+  new ResizeObserver(draw).observe($('lanes'));
 
   // ---------- Play ----------
 
-  async function play() {
+  const PLAY_LABELS = { 'play-all': 'Play all', 'play-part': 'Play part' };
+  let playTurn = 0;
+
+  // track: the only track to show the play line on, or null for all of them
+  async function play(button, list, gain, from, track) {
     // Without this, an iPhone in silent mode plays nothing.
     if (navigator.audioSession) navigator.audioSession.type = 'playback';
     audioContext = audioContext || new AudioContext();
-    const { a, b } = part;
-    const wanted = channels;
+    const turn = ++playTurn;
     await audioContext.resume();
-    if (playing || wanted !== channels || $('editor').hidden) return;
-    const buffer = audioContext.createBuffer(channels.length, b - a, RATE);
-    channels.forEach((c, i) => buffer.copyToChannel(c.subarray(a, b), i));
+    if (turn !== playTurn) return;
+    const buffer = audioContext.createBuffer(list.length, list[0].length, RATE);
+    list.forEach((c, i) => buffer.copyToChannel(c, i));
     const source = audioContext.createBufferSource();
+    const level = audioContext.createGain();
+    level.gain.value = gain;
     source.buffer = buffer;
-    source.connect(audioContext.destination);
+    source.connect(level).connect(audioContext.destination);
     source.onended = () => { if (playing && playing.source === source) stop(); };
     source.start();
-    playing = { source, from: a, since: audioContext.currentTime };
-    $('play').textContent = 'Stop';
-    $('play').classList.add('playing');
+    playing = { source, button, from, track, since: audioContext.currentTime };
+    $(button).textContent = 'Stop';
+    $(button).classList.add('playing');
     (function follow() {
-      if (!playing) return;
+      if (!playing || playing.source !== source) return;
       draw();
       requestAnimationFrame(follow);
     })();
   }
 
   function stop() {
+    playTurn++; // also cancels a sound that did not start yet
     if (!playing) return;
-    const { source } = playing;
+    const { source, button } = playing;
     playing = null;
     source.stop();
-    $('play').textContent = 'Play';
-    $('play').classList.remove('playing');
+    $(button).textContent = PLAY_LABELS[button];
+    $(button).classList.remove('playing');
     draw();
   }
 
-  $('play').addEventListener('click', () => {
-    if (playing) stop();
-    else play().catch(() => say('The sound cannot play. Try again'));
+  function press(button, begin) {
+    $(button).addEventListener('click', () => {
+      const again = playing && playing.button === button;
+      stop();
+      if (!again) Promise.resolve(begin()).catch(() => say('The sound cannot play. Try again'));
+    });
+  }
+
+  press('play-all', () => {
+    if (!filled().length) return say('Choose a sound first');
+    const list = mix();
+    if (!list) return say('All tracks are muted');
+    return play('play-all', list, 1, 0, null);
+  });
+  press('play-part', () => {
+    const track = current();
+    if (!track.channels) return say('Choose a sound for this track first');
+    const { a, b } = part();
+    return play('play-part', track.channels.map(c => c.subarray(a, b)), track.volume, track.offset + a, track.id);
   });
 
   // ---------- GitHub ----------
@@ -460,6 +746,7 @@
   function showGithub() {
     $('github-setup').hidden = Boolean(githubKey);
     $('github-ready').hidden = !githubKey;
+    if (githubKey) $('github').hidden = false;
   }
 
   class GithubError extends Error {
@@ -512,7 +799,7 @@
     }
     $('key').value = '';
     setKey(key);
-    say(channels ? 'Connected. Now you can save to the site' : 'Connected. Choose a sound to edit');
+    say('Connected. Now you can save to the site');
     loadList();
   });
 
@@ -583,12 +870,14 @@
     return response.arrayBuffer();
   }
 
-  const unsaved = () => Boolean(channels) && channels !== kept;
+  const unsaved = () => filled().length > 0 && tracks !== kept;
 
+  // Puts a sound in the chosen track. Undo brings back what was there.
   async function openSound(fileName, read) {
     if (busy) return;
-    if (unsaved() && !confirm('Your last edits are not saved. Open another sound and lose them?')) return;
-    const turn = ++opening;
+    const id = active;
+    const turn = {};
+    loading.set(id, turn);
     say(`Opening ${fileName}`);
     let decoded;
     try {
@@ -596,35 +885,38 @@
       decoded = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(data);
       if (!decoded.length) throw new Error('Empty');
     } catch {
-      if (turn === opening) say(`${fileName} did not open. It is not a sound file, or the internet stopped`);
+      if (loading.get(id) === turn) say(`${fileName} did not open. It is not a sound file, or the internet stopped`);
       return;
     }
-    if (turn !== opening) return;
-    channels = Array.from({ length: Math.min(2, decoded.numberOfChannels) }, (_, i) => decoded.getChannelData(i));
-    kept = channels;
-    undo = [];
-    redo = [];
-    part = { a: 0, b: size() };
-    view = { ...part };
-    lastHandle = 'a';
+    const number = tracks.findIndex(t => t.id === id) + 1;
+    if (loading.get(id) !== turn || !number) return;
+    if (busy) return say('The editor was saving. Choose the sound again');
+    stop();
+    const clean = !unsaved();
+    const before = filled().filter(t => t.id !== id);
+    const first = !filled().length;
+    if (!first) remember();
+    const channels = Array.from({ length: Math.min(2, decoded.numberOfChannels) }, (_, i) => decoded.getChannelData(i));
+    change({ channels, name: fileName }, id);
+    parts[id] = { a: 0, b: channels[0].length };
+    if (clean && !before.length) kept = tracks; // only an unchanged file is open
+    fit = true;
+    trimHistory();
+
     const [, base, type] = fileName.match(/^(.*?)(?:\.(\w+))?$/);
-    $('name').textContent = fileName;
-    $('filename').value = base;
-    $('type').value = /^wav$/i.test(type) ? 'wav' : 'mp3';
-    show('editor');
+    if (!before.length) {
+      $('filename').value = base;
+      $('type').value = /^wav$/i.test(type) ? 'wav' : 'mp3';
+    } else if (before.length === 1 && $('filename').value === before[0].name.replace(/\.\w+$/, '')) {
+      $('filename').value += ' mix'; // so that a mix does not replace the first sound by accident
+    }
     showTarget();
     refresh();
-    say('Drag the red edges to choose a part');
-  }
-
-  function show(panel) {
-    $('library').hidden = panel !== 'library';
-    $('editor').hidden = panel !== 'editor';
-    $('wave').hidden = panel !== 'editor';
-    if (panel === 'library') $('scroll').hidden = true;
-    $('github').hidden = panel !== 'library' || !githubKey;
-    $('back').hidden = !channels;
-    scrollTo(0, 0);
+    if (matchMedia('(max-width: 699px)').matches) {
+      $('sounds-panel').open = false; // make room for the tools
+      scrollTo(0, 0);
+    }
+    say(tracks.length > 1 ? `Track ${number} is ready. Drag its name to move it in time` : 'Drag the red edges to choose a part');
   }
 
   $('file').addEventListener('change', () => {
@@ -633,18 +925,6 @@
     if (file) openSound(file.name, () => file.arrayBuffer());
   });
   $('search').addEventListener('input', showList);
-  $('open').addEventListener('click', () => {
-    if (busy) return;
-    stop();
-    show('library');
-    say('Choose a sound to edit');
-  });
-  $('back').addEventListener('click', () => {
-    opening++;
-    show('editor');
-    refresh();
-    say('Drag the red edges to choose a part');
-  });
 
   // ---------- Save ----------
 
@@ -663,9 +943,9 @@
     $('save').textContent = replaces ? `Replace ${name} on site` : 'Save to site as a new sound';
   }
 
-  function wavFile() {
+  function wavFile(channels) {
     const count = channels.length;
-    const bytes = size() * count * 2;
+    const bytes = channels[0].length * count * 2;
     const data = new DataView(new ArrayBuffer(44 + bytes));
     const text = (at, value) => [...value].forEach((c, i) => data.setUint8(at + i, c.charCodeAt(0)));
     text(0, 'RIFF');
@@ -690,7 +970,7 @@
     return to;
   }
 
-  function mp3File() {
+  function mp3File(channels) {
     return new Promise((resolve, reject) => {
       const worker = new Worker('js/sound-editor-mp3.js');
       const whole = channels.map(c => toInt16(c, new Int16Array(c.length)));
@@ -713,14 +993,17 @@
     if (busy) return;
     const { name, valid } = target();
     if (!valid) return say('Change the file name. Start with a letter or number, and use no / or other signs');
+    if (!filled().length) return say('Choose a sound first');
     stop();
+    const channels = mix();
+    if (!channels) return say('All tracks are muted');
     busy = true;
-    const made = channels;
+    const made = tracks;
     try {
       say(`Making ${name}`);
       let blob;
       try {
-        blob = await (name.toLowerCase().endsWith('.wav') ? wavFile() : mp3File());
+        blob = await (name.toLowerCase().endsWith('.wav') ? wavFile(channels) : mp3File(channels));
       } catch {
         return say('The file was not made. Try the other type');
       }
@@ -746,6 +1029,7 @@
       $('github').scrollIntoView();
       return say('Connect GitHub first. See the steps below');
     }
+    if (!filled().length) return say('Choose a sound first');
     const { name, replaces, valid } = target();
     if (valid && replaces && !confirm(`Replace ${name} on the site?`)) return;
     withFile(async (name, blob) => {
@@ -771,7 +1055,6 @@
         return false;
       }
       if (!sounds.includes(name)) sounds.push(name);
-      $('name').textContent = name;
       showList();
       showTarget();
       say(`Saved ${name}. The site shows it in a few minutes`);
@@ -784,6 +1067,7 @@
   addEventListener('beforeunload', event => { if (unsaved()) event.preventDefault(); });
 
   showGithub();
-  show('library');
+  showTarget();
+  refresh();
   loadList();
 })();

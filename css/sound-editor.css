@@ -19,13 +19,6 @@
   font: 1.75rem/1.15 VT323, monospace;
 }
 
-#name {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 #length {
   flex: none;
 }
@@ -36,18 +29,89 @@
   font: 1.375rem/1.15 VT323, monospace;
 }
 
-#wave {
-  position: relative;
-  height: clamp(150px, 24vh, 260px);
-  margin: 6px 0 4px;
+#lanes {
+  --wave: clamp(150px, 24vh, 260px);
+  margin: 4px 0;
+}
+
+#lanes[data-count="2"] {
+  --wave: 104px;
+}
+
+#lanes[data-count="3"] {
+  --wave: 76px;
+}
+
+.lane + .lane {
+  margin-top: 6px;
+}
+
+/* Drag it to move the track in time. The grip on the right shows that it moves. */
+.track-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px 4px 0 0;
+  background: rgb(38 48 26 / 0.2);
+  color: var(--lcd-ink);
+  font: 1.375rem/1 VT323, monospace;
+  text-align: left;
+  cursor: pointer;
   touch-action: pan-y;
-  cursor: ew-resize;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 
-#canvas {
+.track-name span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.track-name.movable {
+  cursor: grab;
+}
+
+.track-name.movable::after {
+  content: "";
+  width: 34px;
+  height: 14px;
+  background: repeating-linear-gradient(90deg, currentcolor 0 3px, transparent 3px 7px);
+}
+
+.active .track-name {
+  background: var(--lcd-ink);
+  color: var(--lcd);
+}
+
+.track-name:focus-visible {
+  outline: 3px solid #2456d6;
+  outline-offset: 1px;
+}
+
+.wave {
+  position: relative;
+  height: var(--wave);
+  background: rgb(38 48 26 / 0.07);
+  cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.active .wave:not(.empty) {
+  cursor: ew-resize;
+}
+
+.wave canvas {
   display: block;
   width: 100%;
   height: 100%;
@@ -78,13 +142,13 @@
   background: var(--red);
 }
 
-#handle-start::after {
+.handle-start::after {
   left: -1px;
   top: 0;
   border-radius: 0 0 12px 0;
 }
 
-#handle-end::after {
+.handle-end::after {
   right: -1px;
   bottom: 0;
   border-radius: 12px 0 0 0;
@@ -199,10 +263,77 @@
   flex: 1 1 140px;
 }
 
+.desk,
+.track {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.load {
+  display: grid;
+  gap: 14px;
+}
+
+.track h2 {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+summary.key {
+  list-style: none;
+}
+
+summary.key::-webkit-details-marker {
+  display: none;
+}
+
+/* A triangle that points down when the list is open */
+summary.key::after {
+  content: "";
+  position: absolute;
+  right: 18px;
+  top: calc(50% - 6px);
+  border: 7px solid transparent;
+  border-left-color: currentcolor;
+  border-right-width: 0;
+}
+
+[open] > summary.key::after {
+  transform: rotate(90deg);
+}
+
+.sounds-box {
+  display: grid;
+  gap: 14px;
+  padding-top: 18px;
+}
+
 .marks {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 14px 10px;
+}
+
+.volume {
+  display: grid;
+  align-content: space-between;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.volume input {
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.volume input:focus-visible {
+  outline: 4px solid #2456d6;
 }
 
 .mark {
@@ -227,11 +358,26 @@
   font: 1.5rem/1 VT323, monospace;
 }
 
-.transport,
 .edits {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px 10px;
+}
+
+.transport {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 14px 10px;
+}
+
+.transport .key {
+  grid-column: span 4;
+  padding-inline: 4px;
+}
+
+.transport .key:nth-child(n + 4) {
+  grid-column: span 3;
+  font-size: 0.9375rem;
 }
 
 .field {
@@ -274,17 +420,25 @@
   overflow-wrap: anywhere;
 }
 
-#open {
-  grid-column: span 2;
+#mixed {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+#download {
+  grid-column: 1 / -1;
 }
 
 #sounds {
+  height: 230px;
   margin: 0;
-  padding: 0;
+  padding: 0 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  background: #fff;
   list-style: none;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  gap: 0 20px;
 }
 
 #sounds button {
@@ -296,7 +450,7 @@
   min-height: 48px;
   padding: 6px 4px;
   border: 0;
-  border-bottom: 2px solid var(--case-shade);
+  border-bottom: 1px solid rgb(43 23 54 / 0.25);
   background: none;
   color: var(--ink);
   font: 500 1.0625rem/1.2 Rubik, system-ui, sans-serif;
@@ -379,32 +533,26 @@
 }
 
 @media (min-width: 700px) {
+  .desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    align-items: start;
+    gap: 28px;
+  }
+
+  .tools {
+    order: -1;
+  }
+
+  #sounds {
+    height: 330px;
+  }
+
   .marks {
-    max-width: 520px;
-    gap: 40px;
+    gap: 14px 40px;
   }
 
-  .transport,
   .edits {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-
-  .save {
-    grid-template-columns: minmax(0, 1fr) 100px auto auto auto;
-    align-items: end;
-  }
-
-  .save .field:first-child,
-  .save-key,
-  #open {
-    grid-column: auto;
-  }
-
-  .save .key {
-    padding-inline: 18px;
-  }
-
-  .save-key {
-    max-width: 340px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
