@@ -132,6 +132,7 @@ main {
 .key {
   --top: #fff;
   --side: var(--case-shade);
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -168,6 +169,28 @@ main {
 .emoji {
   font-size: 2.75rem;
   line-height: 1.1;
+}
+
+/* The letter on a computer keyboard that plays the key. Phones do not show it. */
+.letter {
+  display: none;
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.keyboard .letter {
+  display: block;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .letter {
+    display: block;
+  }
 }
 
 .key-word {
@@ -278,6 +301,10 @@ main {
   box-shadow: 0 7px 0 var(--side), 0 18px 24px rgb(43 23 54 / 0.45);
   cursor: grabbing;
   transition: none;
+}
+
+#image-preview .letter {
+  display: none;
 }
 
 /* Edit images: one mode at a time, so each mode hides the button of the other one */
