@@ -850,7 +850,7 @@
 
   // ---------- Open ----------
 
-  const isSound = name => /\.(mp3|wav)$/i.test(name);
+  const isSound = name => /\.(mp3|wav|m4a)$/i.test(name);
 
   async function loadList() {
     let names;

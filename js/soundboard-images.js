@@ -2,11 +2,8 @@
 // A new picture is first kept in this browser. "Save to site" then puts it in img/custom/ on GitHub, for all devices.
 // The file name is <sound file>.<time>.<type>, so the page knows the key, and which picture is newer.
 (function () {
-  const REPO = 'vernvernvern/vernvernvern.github.io';
-  const BRANCH = 'master';
+  const { GithubError, readKey, contents, upload, commit } = window.soundboardGithub;
   const FOLDER = 'img/custom';
-  const API = `https://api.github.com/repos/${REPO}`;
-  const KEY_STORE = 'sound-editor-github-key'; // the sound editor puts the GitHub key here
   const SIZE = 480; // px, the longest side of a saved picture
   const GIF_BYTES = 3e6; // a larger GIF becomes a still picture
   const PUBLISH_TIME = 24 * 60 * 60 * 1000; // after this, a saved picture must be on the site
@@ -21,18 +18,21 @@
   // ---------- Keys ----------
 
   const keys = new Map(); // sound file name -> what the key shows
-  board.querySelectorAll('[data-sound]').forEach(element => {
-    const art = element.querySelector('img, .emoji');
-    keys.set(element.dataset.sound.split('/').pop(), {
+  const sitePictures = new Map(); // sound file name -> the picture on the site: { time, path }
+
+  function register(element) {
+    const name = element.dataset.sound.split('/').pop();
+    const key = {
       element,
-      label: element.querySelector('.label').textContent,
-      art,
+      art: element.querySelector('img, .emoji'),
       word: element.classList.contains('key-word'),
-      site: null,  // the picture on the site: { time, path }
+      site: sitePictures.get(name) || null,
       local: null, // the picture in this browser: { time, blob, saved }. With no blob, the key has its original picture.
       url: '',
-    });
-  });
+    };
+    keys.set(name, key);
+    if (key.site) draw(key);
+  }
 
   function readName(path) {
     const [, name, time] = path.match(/([^/]+)\.(\d+)\.\w+$/) || [];
@@ -222,70 +222,17 @@
 
   // ---------- GitHub ----------
 
-  class GithubError extends Error {
-    constructor(status) {
-      super({
-        401: 'GitHub did not accept the key. Connect GitHub again',
-        403: 'The GitHub key cannot save. Connect GitHub again with a new key',
-        404: 'The GitHub key cannot reach the site files. Connect GitHub again with a new key',
-        409: 'The site changed at the same time. Try again',
-        422: 'The site changed at the same time. Try again',
-      }[status] || `GitHub has a problem (${status}). Try again later`);
-      this.status = status;
-    }
-  }
-
-  function readKey() {
-    try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; }
-  }
-
-  async function github(path, body, method = body ? 'POST' : 'GET') {
-    const response = await fetch(API + path, {
-      method,
-      cache: 'no-store',
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${readKey()}`,
-        'X-GitHub-Api-Version': '2022-11-28',
-      },
-      ...(body && { body: JSON.stringify(body) }),
+  // Adds the new picture and removes the old one.
+  function save(name, { blob, time }) {
+    return commit(`${blob ? 'Change' : 'Reset'} the image for ${name} with the soundboard`, async head => {
+      const old = (await contents(FOLDER, head, [])).filter(file => readName(file.path).name === name);
+      const files = old.map(file => ({ path: file.path, sha: null }));
+      if (blob) {
+        const type = blob.type.split('/')[1].replace('jpeg', 'jpg');
+        files.push({ path: `${FOLDER}/${name}.${time}.${type}`, sha: await upload(blob) });
+      }
+      return files;
     });
-    if (!response.ok) throw new GithubError(response.status);
-    return response.json();
-  }
-
-  function toBase64(blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result.split(',')[1]);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
-  }
-
-  // Adds the new picture and removes the old one in one commit, so the site is published one time.
-  async function commit(name, { blob, time }) {
-    const head = (await github(`/git/ref/heads/${BRANCH}`)).object.sha;
-    const files = await github(`/contents/${FOLDER}?ref=${head}`).catch(error => {
-      if (error.status === 404) return []; // no picture was saved before
-      throw error;
-    });
-    const tree = files.filter(file => readName(file.path).name === name)
-      .map(file => ({ path: file.path, mode: '100644', type: 'blob', sha: null }));
-    if (blob) {
-      const { sha } = await github('/git/blobs', { content: await toBase64(blob), encoding: 'base64' });
-      const type = blob.type.split('/')[1].replace('jpeg', 'jpg');
-      tree.push({ path: `${FOLDER}/${name}.${time}.${type}`, mode: '100644', type: 'blob', sha });
-    }
-    if (!tree.length) return;
-    const base = (await github(`/git/commits/${head}`)).tree.sha;
-    const next = await github('/git/trees', { base_tree: base, tree });
-    const made = await github('/git/commits', {
-      message: `${blob ? 'Change' : 'Reset'} the image for ${name} with the soundboard`,
-      tree: next.sha,
-      parents: [head],
-    });
-    await github(`/git/refs/heads/${BRANCH}`, { sha: made.sha }, 'PATCH');
   }
 
   // ---------- The image window ----------
@@ -313,7 +260,8 @@
   function open(name) {
     if (dialog.open || busy) return;
     editing = name;
-    const { label, local } = keys.get(name);
+    const { element, local } = keys.get(name);
+    const label = element.querySelector('.label').textContent;
     $('image-title').textContent = label;
     $('image-search').href = 'https://www.google.com/search?' + new URLSearchParams({ udm: '2', q: label });
     $('image-connect').hidden = true;
@@ -373,12 +321,9 @@
     return work('Saving to the site', async name => {
       const { local } = keys.get(name);
       try {
-        await commit(name, local).catch(error => {
-          if (error.status !== 409 && error.status !== 422) throw error;
-          return commit(name, local); // another save came first, so start again from the new files
-        });
+        await save(name, local);
       } catch (error) {
-        if ([401, 403, 404].includes(error.status)) $('image-connect').hidden = false;
+        if (error.badKey) $('image-connect').hidden = false;
         throw error;
       }
       await setLocal(name, { ...local, saved: true });
@@ -456,10 +401,17 @@
 
   try {
     JSON.parse(board.dataset.images).map(readName).forEach(({ name, time, path }) => {
-      const key = keys.get(name);
-      if (key && (!key.site || key.site.time < time)) key.site = { time, path };
+      const other = sitePictures.get(name);
+      if (!other || other.time < time) sitePictures.set(name, { time, path });
     });
   } catch {} // the list is only there after GitHub Pages makes the page
-  keys.forEach(key => { if (key.site) draw(key); });
+  board.querySelectorAll('[data-sound]').forEach(register);
   loadLocal().catch(() => {}); // no storage in this browser: show the site pictures
+
+  // "Add keys" adds and removes keys while the page is open.
+  board.addEventListener('key-added', event => {
+    register(event.target);
+    loadLocal().catch(() => {});
+  });
+  board.addEventListener('key-removed', event => keys.delete(event.target.dataset.sound.split('/').pop()));
 })();

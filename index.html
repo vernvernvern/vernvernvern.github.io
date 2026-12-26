@@ -1,6 +1,6 @@
 ---
 # Add 1 for each change to the soundboard. The page shows this number, and browsers then load the new files.
-version: 6
+version: 7
 ---
 <!doctype html>
 <html lang="en">
@@ -14,7 +14,7 @@ version: 6
   <!-- The GitHub key can be used on this page, so only this site's own code can run, and it can only send data to GitHub.
        Images can come from other sites, because a person can drop one here. -->
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: blob: https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; media-src 'self' blob:; img-src 'self' data: blob: https:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="manifest" href="site.webmanifest">
   <link rel="icon" href="icon.png">
   <link rel="apple-touch-icon" href="icon.png">
@@ -42,6 +42,7 @@ version: 6
        With no picture, use class="key key-word".
        js/soundboard.js gives each key its letter for the computer keyboard, from its place.
        This is the original order. If a person moved the keys, js/soundboard.js puts them in that person's order.
+       _data/keys.json lists the keys from "Add keys". They come after Stop, so the other keys stay in place.
        data-images lists the images from "Edit images". js/soundboard-images.js puts them on the keys. -->
   {% assign images = site.static_files | where_exp: "file", "file.path contains '/img/custom/'" %}
   <main data-images="{{ images | map: "path" | jsonify | escape }}">
@@ -111,11 +112,17 @@ version: 6
     <button class="key key-stop" type="button" id="stop">
       <span class="label">Stop</span>
     </button>
+    {%- for key in site.data.keys %}
+    <button class="key key-word" type="button" data-sound="snd/{{ key.sound | escape }}" data-added="{{ key.time }}">
+      <span class="label">{{ key.label | escape }}</span>
+    </button>
+    {%- endfor %}
   </main>
 
   <footer id="move-bar" hidden>
     <button class="bar-button" type="button" id="move">Move keys</button>
     <button class="bar-button" type="button" id="images">Edit images</button>
+    <button class="bar-button" type="button" id="add-keys">Add keys</button>
     <button class="bar-button" type="button" id="reset-order" hidden>Original order</button>
   </footer>
 
@@ -136,8 +143,32 @@ version: 6
     </div>
   </dialog>
 
+  <dialog id="keys-dialog" aria-labelledby="keys-title">
+    <h2 id="keys-title">Add keys</h2>
+    <p id="keys-message" role="status"></p>
+    <div class="image-actions">
+      <label class="bar-button">Upload sounds
+        <input id="keys-file" type="file" accept="audio/*,.mp3,.wav,.m4a" multiple>
+      </label>
+    </div>
+    <input id="keys-search" type="search" placeholder="Find a sound" aria-label="Find a sound" autocomplete="off">
+    <div id="keys-lists" tabindex="-1">
+      <h3 id="added-title">Added keys</h3>
+      <ul id="added-keys"></ul>
+      <h3>Sounds on the site with no key</h3>
+      <ul id="free-sounds"></ul>
+    </div>
+    <div class="image-actions">
+      <button class="bar-button main-button" type="button" id="keys-save">Save to site</button>
+      <a class="bar-button" id="keys-connect" href="sound-editor.html#github" hidden>Connect GitHub</a>
+      <button class="bar-button dark-button" type="button" id="keys-close">Done</button>
+    </div>
+  </dialog>
+
   <script src="js/soundboard.js?v={{ page.version }}"></script>
+  <script src="js/soundboard-github.js?v={{ page.version }}"></script>
   <script src="js/soundboard-images.js?v={{ page.version }}"></script>
+  <script src="js/soundboard-keys.js?v={{ page.version }}"></script>
 </body>
 
 </html>
