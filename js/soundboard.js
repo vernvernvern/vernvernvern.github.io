@@ -116,11 +116,44 @@
     });
   }
 
+  // Computer keyboard: the letters follow the places, not the sounds. On a wide screen, the three rows
+  // of the board are the left six letters of the three letter rows. "Move keys" changes which letter plays a sound.
+  const LETTERS = 'QWERTYASDFGHZXCVBN1234567890';
+
+  function showLetters() {
+    order.forEach((key, i) => {
+      const letter = LETTERS[i] || '';
+      let badge = key.querySelector('.letter');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'letter';
+        badge.setAttribute('aria-hidden', 'true'); // aria-keyshortcuts tells it to screen readers
+        key.append(badge);
+      }
+      badge.textContent = letter;
+      if (letter) key.setAttribute('aria-keyshortcuts', letter);
+      else key.removeAttribute('aria-keyshortcuts');
+    });
+  }
+
+  document.addEventListener('keydown', event => {
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    // Moving keys and editing images make no sound, and the image window has its own keys.
+    if (moving || document.body.classList.contains('picturing') || document.querySelector('dialog[open]')) return;
+    const index = event.key.length === 1 ? LETTERS.indexOf(event.key.toUpperCase()) : -1;
+    const key = event.key === 'Escape' ? document.getElementById('stop') : order[index];
+    if (!key) return;
+    event.preventDefault();
+    document.body.classList.add('keyboard'); // shows the letters on a tablet with a keyboard
+    key.click();
+  });
+
   function placeKeys() {
     const focused = document.activeElement;
     const scroll = window.scrollY;
     original.forEach(key => { key.style.order = ''; });
     board.append(...order);
+    showLetters();
     if (window.scrollY !== scroll) window.scrollTo(0, scroll); // the board was empty for a moment, so the page got shorter
     if (board.contains(focused)) focused.focus({ preventScroll: true });
     resetButton.hidden = !moving || isOriginal();
@@ -146,6 +179,7 @@
       moveTo(key, target);
       // Only the CSS order changes here. If the key moves in the page itself, the browser can end the drag.
       slide(() => order.forEach((other, i) => { other.style.order = i; }), key);
+      showLetters();
       announce(key);
     }
     key.style.transform = `translate(${x - slots[target].x}px, ${y - slots[target].y}px) scale(1.06)`;
@@ -250,6 +284,7 @@
   });
 
   order = loadOrder();
-  if (!isOriginal()) placeKeys();
+  if (isOriginal()) showLetters();
+  else placeKeys();
   moveBar.hidden = false;
 })();

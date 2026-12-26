@@ -1,6 +1,6 @@
 ---
 # Add 1 for each change to the soundboard. The page shows this number, and browsers then load the new files.
-version: 5
+version: 6
 ---
 <!doctype html>
 <html lang="en">
@@ -40,6 +40,7 @@ version: 5
 
   <!-- To add a sound: put the file in snd/, then copy one button and change data-sound and the label.
        With no picture, use class="key key-word".
+       js/soundboard.js gives each key its letter for the computer keyboard, from its place.
        This is the original order. If a person moved the keys, js/soundboard.js puts them in that person's order.
        data-images lists the images from "Edit images". js/soundboard-images.js puts them on the keys. -->
   {% assign images = site.static_files | where_exp: "file", "file.path contains '/img/custom/'" %}
