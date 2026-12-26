@@ -4,6 +4,7 @@
   const players = [];
   let current = null;
   let frame = 0;
+  const nameOf = key => key.querySelector('.label').textContent;
 
   function show(player) {
     current = player;
@@ -26,10 +27,10 @@
     if (current === player) show(players.find(p => p.key.classList.contains('playing')) || null);
   }
 
-  document.querySelectorAll('[data-sound]').forEach(key => {
-    const audio = new Audio(key.dataset.sound);
+  function makePlayer(key, source = key.dataset.sound) {
+    const audio = new Audio(source);
     audio.preload = 'auto';
-    const player = { key, audio, name: key.querySelector('.label').textContent };
+    const player = { key, audio, get name() { return nameOf(key); } };
     players.push(player);
 
     key.addEventListener('click', () => {
@@ -46,7 +47,9 @@
     // The phone can pause a sound too, for example for a call. This event arrives late,
     // so ignore it if the key was pressed again.
     audio.addEventListener('pause', () => { if (audio.paused && !audio.ended) release(player); });
-  });
+  }
+
+  document.querySelectorAll('[data-sound]').forEach(key => makePlayer(key));
 
   document.getElementById('stop').addEventListener('click', () => {
     players.forEach(player => {
@@ -68,29 +71,32 @@
   let order = original;
   let moving = false;
   let drag = null;
+  let saved = null; // the ids of the keys in the person's order
+  try {
+    saved = JSON.parse(localStorage.getItem(STORE));
+  } catch (error) {} // storage is off, or the value is damaged
 
   const idOf = key => key.dataset.sound || key.id;
-  const nameOf = key => key.querySelector('.label').textContent;
   const isOriginal = () => order.every((key, i) => key === original[i]);
 
   function loadOrder() {
-    let saved = null;
-    try {
-      saved = JSON.parse(localStorage.getItem(STORE));
-    } catch (error) {} // storage is off, or the value is damaged
     if (!Array.isArray(saved)) return original;
     const keys = [...new Set(saved)].map(id => original.find(key => idOf(key) === id)).filter(Boolean);
     // A key added to the page after the save goes next to the key that it follows on the page.
+    // A key from "Add keys" goes at the end.
     original.forEach((key, i) => {
-      if (!keys.includes(key)) keys.splice(i ? keys.indexOf(original[i - 1]) + 1 : 0, 0, key);
+      if (keys.includes(key)) return;
+      if ('added' in key.dataset) keys.push(key);
+      else keys.splice(i ? keys.indexOf(original[i - 1]) + 1 : 0, 0, key);
     });
     return keys;
   }
 
   function saveOrder() {
+    saved = isOriginal() ? null : order.map(idOf);
     try {
-      if (isOriginal()) localStorage.removeItem(STORE);
-      else localStorage.setItem(STORE, JSON.stringify(order.map(idOf)));
+      if (saved) localStorage.setItem(STORE, JSON.stringify(saved));
+      else localStorage.removeItem(STORE);
       return true;
     } catch (error) {
       now.textContent = "Can't save the order";
@@ -118,7 +124,8 @@
 
   // Computer keyboard: the letters follow the places, not the sounds. On a wide screen, the three rows
   // of the board are the left six letters of the three letter rows. "Move keys" changes which letter plays a sound.
-  const LETTERS = 'QWERTYASDFGHZXCVBN1234567890';
+  // Added keys get the numbers, then the letters that are left. After that, a key has no letter.
+  const LETTERS = 'QWERTYASDFGHZXCVBN1234567890UIOPJKLM';
 
   function showLetters() {
     order.forEach((key, i) => {
@@ -148,12 +155,18 @@
     key.click();
   });
 
+  // The board gets higher with the number of rows. css/soundboard.css uses these numbers.
+  function countRows() {
+    [3, 6].forEach(columns => board.style.setProperty(`--rows-${columns}`, Math.ceil(order.length / columns)));
+  }
+
   function placeKeys() {
     const focused = document.activeElement;
     const scroll = window.scrollY;
     original.forEach(key => { key.style.order = ''; });
     board.append(...order);
     showLetters();
+    countRows();
     if (window.scrollY !== scroll) window.scrollTo(0, scroll); // the board was empty for a moment, so the page got shorter
     if (board.contains(focused)) focused.focus({ preventScroll: true });
     resetButton.hidden = !moving || isOriginal();
@@ -283,8 +296,50 @@
     if (saveOrder()) now.textContent = 'Original order';
   });
 
+  // ---------- For "Add keys" (js/soundboard-keys.js) ----------
+
+  function labelKey(key, label) {
+    key.querySelector('.label').textContent = label;
+    key.classList.toggle('key-long', label.length > 20 || /\S{11}/.test(label)); // a long name or word gets small letters
+  }
+
+  // source: where the sound is, if it is not on the site yet
+  function addKey(sound, label, source) {
+    const key = document.createElement('button');
+    key.type = 'button';
+    key.className = 'key key-word';
+    key.dataset.sound = sound;
+    key.dataset.added = '';
+    const text = document.createElement('span');
+    text.className = 'label';
+    key.append(text);
+    labelKey(key, label);
+    makePlayer(key, source || sound);
+    original.push(key);
+    order = loadOrder();
+    placeKeys();
+    key.dispatchEvent(new CustomEvent('key-added', { bubbles: true }));
+    return key;
+  }
+
+  function removeKey(key) {
+    const [player] = players.splice(players.findIndex(p => p.key === key), 1);
+    player.audio.pause();
+    release(player);
+    key.dispatchEvent(new CustomEvent('key-removed', { bubbles: true }));
+    original.splice(original.indexOf(key), 1);
+    order = loadOrder();
+    key.remove();
+    placeKeys();
+  }
+
+  window.soundboard = { addKey, removeKey, labelKey };
+
+  original.filter(key => 'added' in key.dataset).forEach(key => labelKey(key, nameOf(key)));
   order = loadOrder();
-  if (isOriginal()) showLetters();
-  else placeKeys();
+  if (isOriginal()) {
+    showLetters();
+    countRows();
+  } else placeKeys();
   moveBar.hidden = false;
 })();

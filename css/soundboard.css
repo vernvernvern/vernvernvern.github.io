@@ -125,7 +125,7 @@ main {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-auto-rows: minmax(94px, 1fr);
   gap: calc(var(--gap) + 7px) var(--gap);
-  max-height: 900px;
+  max-height: calc(var(--rows-3, 6) * 150px);
   padding-bottom: 7px;
 }
 
@@ -207,6 +207,11 @@ main {
   letter-spacing: -0.01em;
 }
 
+.key-long .label {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
 .key-stop {
   --top: var(--red);
   --side: var(--red-shade);
@@ -234,6 +239,7 @@ main {
 /* Move keys: the buttons below the keys. They stay in view while keys are moved. */
 #move-bar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: var(--gap);
 }
@@ -245,7 +251,7 @@ main {
 
 .bar-button {
   min-height: 44px;
-  padding: 8px 18px;
+  padding: 8px clamp(10px, 2.6vw, 18px);
   border: 3px solid var(--ink);
   border-radius: 12px;
   background: transparent;
@@ -309,6 +315,8 @@ main {
 
 /* Edit images: one mode at a time, so each mode hides the button of the other one */
 .moving #images,
+.moving #add-keys,
+.picturing #add-keys,
 .picturing #move {
   display: none;
 }
@@ -346,7 +354,8 @@ main {
   outline-offset: 2px;
 }
 
-#image-dialog {
+#image-dialog,
+#keys-dialog {
   width: min(420px, calc(100vw - 28px));
   max-height: calc(100dvh - 28px);
   padding: 20px;
@@ -356,11 +365,13 @@ main {
   color: var(--ink);
 }
 
-#image-dialog::backdrop {
+#image-dialog::backdrop,
+#keys-dialog::backdrop {
   background: rgb(43 23 54 / 0.6);
 }
 
-#image-title {
+#image-title,
+#keys-title {
   margin: 0;
   font-size: 1.5rem;
   font-weight: 900;
@@ -376,7 +387,8 @@ main {
   pointer-events: none;
 }
 
-#image-message {
+#image-message,
+#keys-message {
   margin: 0 0 14px;
   min-height: 2.5em; /* two lines, so the buttons stay in place */
   font-weight: 500;
@@ -416,7 +428,8 @@ main {
 }
 
 /* The file input covers its button, so a press and a focus both reach it */
-#image-file {
+#image-file,
+#keys-file {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -432,6 +445,115 @@ main {
 .image-actions .dark-button {
   background: var(--ink);
   color: #fff;
+}
+
+/* Add keys: the lists scroll, and the buttons stay in view */
+#keys-dialog {
+  height: 760px;
+}
+
+#keys-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+#keys-message {
+  margin: 10px 0;
+}
+
+#keys-search,
+input.key-label {
+  min-height: 44px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: 500 1rem/1.2 Rubik, system-ui, sans-serif; /* under 1rem, an iPhone zooms in */
+}
+
+#keys-search {
+  margin: 10px 0;
+  padding: 8px 12px;
+}
+
+#keys-lists {
+  flex: 1 1 0;
+  min-height: 130px;
+  margin-bottom: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: #fff;
+}
+
+#keys-lists h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+#keys-lists ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 8px;
+  border-bottom: 1px solid rgb(43 23 54 / 0.2);
+  font-weight: 500;
+}
+
+.key-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+input.key-label {
+  padding: 6px 10px;
+}
+
+.row-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #fff;
+  font: 700 1rem/1 Rubik, system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.row-play {
+  padding: 6px;
+  background: transparent;
+  color: var(--ink);
+}
+
+.row-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.row-button:focus-visible,
+#keys-search:focus-visible,
+input.key-label:focus-visible {
+  outline: 4px solid #2456d6;
+  outline-offset: -2px;
 }
 
 noscript p {
@@ -452,7 +574,7 @@ noscript p {
   main {
     grid-template-columns: repeat(6, minmax(0, 1fr));
     grid-auto-rows: minmax(120px, 1fr);
-    max-height: 620px;
+    max-height: calc(var(--rows-6, 3) * 207px);
   }
 
   .key {
