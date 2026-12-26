@@ -1114,6 +1114,10 @@
   addEventListener('beforeunload', event => { if (unsaved() && !leaving) event.preventDefault(); });
 
   showGithub();
+  if (location.hash === '#github') { // the soundboard links here to connect GitHub
+    $('github').hidden = false;
+    $('github').scrollIntoView();
+  }
   showTarget();
   refresh();
   loadList();
