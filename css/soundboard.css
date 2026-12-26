@@ -280,6 +280,133 @@ main {
   transition: none;
 }
 
+/* Edit images: one mode at a time, so each mode hides the button of the other one */
+.moving #images,
+.picturing #move {
+  display: none;
+}
+
+.picturing #move-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  padding: 10px 0 max(10px, env(safe-area-inset-bottom));
+  background: var(--case);
+}
+
+.picturing #images {
+  background: var(--ink);
+  color: #fff;
+}
+
+.picturing [data-sound]:not(:focus-visible) {
+  outline: 3px dashed #2456d6;
+  outline-offset: -4px;
+}
+
+.picturing .key-word:not(:focus-visible) {
+  outline-color: #fff;
+}
+
+.picturing .key-stop {
+  opacity: 0.4;
+}
+
+/* An image is held above this key or window */
+.key.drop,
+#image-dialog.drop {
+  outline: 5px solid #2456d6;
+  outline-offset: 2px;
+}
+
+#image-dialog {
+  width: min(420px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: 20px;
+  border: 5px solid var(--ink);
+  border-radius: 18px;
+  background: var(--case);
+  color: var(--ink);
+}
+
+#image-dialog::backdrop {
+  background: rgb(43 23 54 / 0.6);
+}
+
+#image-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 900;
+  line-height: 1.1;
+  text-align: center;
+}
+
+#image-preview {
+  display: grid;
+  width: 150px;
+  height: 130px;
+  margin: 14px auto 20px;
+  pointer-events: none;
+}
+
+#image-message {
+  margin: 0 0 14px;
+  min-height: 2.5em; /* two lines, so the buttons stay in place */
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.image-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.image-actions .bar-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.image-actions .bar-button[hidden] {
+  display: none;
+}
+
+.image-actions .bar-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.image-actions .bar-button:focus-within {
+  outline: 4px solid #2456d6;
+  outline-offset: 3px;
+}
+
+.image-actions .bar-button:focus:not(:focus-visible) {
+  outline: 0;
+}
+
+/* The file input covers its button, so a press and a focus both reach it */
+#image-file {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.image-actions .main-button {
+  background: var(--red);
+  color: #fff;
+}
+
+.image-actions .dark-button {
+  background: var(--ink);
+  color: #fff;
+}
+
 noscript p {
   margin: 0;
   font-weight: 700;
