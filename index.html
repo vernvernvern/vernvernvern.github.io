@@ -1,6 +1,6 @@
 ---
 # Add 1 for each change to the soundboard. The page shows this number, and browsers then load the new files.
-version: 7
+version: 8
 ---
 <!doctype html>
 <html lang="en">
@@ -32,20 +32,28 @@ version: 7
     </div>
   </header>
 
-  <div class="screen">
-    <p id="now" role="status">Press a key</p>
-    <div class="meter" aria-hidden="true"><div id="level"></div></div>
+  <div class="deck">
+    <div class="screen">
+      <p id="now" role="status">Press a key</p>
+      <div class="meter" aria-hidden="true"><div id="level"></div></div>
+    </div>
+    <button class="key key-stop" type="button" id="stop">
+      <span class="label">Stop</span>
+    </button>
   </div>
   <noscript><p>This soundboard needs JavaScript. Turn it on in your browser settings, then reload.</p></noscript>
 
-  <!-- To add a sound: put the file in snd/, then copy one button and change data-sound and the label.
-       With no picture, use class="key key-word".
-       js/soundboard.js gives each key its letter for the computer keyboard, from its place.
+  <!-- To add a sound: put the file in snd/. It then gets a key, with a name made from the file name.
+       The buttons below are the original keys, with their own names and pictures.
        This is the original order. If a person moved the keys, js/soundboard.js puts them in that person's order.
-       _data/keys.json lists the keys from "Add keys". They come after Stop, so the other keys stay in place.
+       _data/keys.json has the changes from "Add keys": the names of keys, and the keys that were removed.
+       Its keys come after the original keys. The keys for all other sounds in snd/ come last.
        data-images lists the images from "Edit images". js/soundboard-images.js puts them on the keys. -->
   {% assign images = site.static_files | where_exp: "file", "file.path contains '/img/custom/'" %}
-  <main data-images="{{ images | map: "path" | jsonify | escape }}">
+  {% assign sounds = site.static_files | where_exp: "file", "file.path contains '/snd/'" | sort_natural: "name" %}
+  {% assign removed = site.data.keys | where_exp: "key", "key.removed" %}
+  <main data-images="{{ images | map: "path" | jsonify | escape }}" data-removed="{{ removed | jsonify | escape }}">
+    {%- capture keys %}
     <button class="key" type="button" data-sound="snd/RecordScratch.mp3">
       <img src="img/keys/record.webp" alt="">
       <span class="label">Record Scratch</span>
@@ -109,12 +117,22 @@ version: 7
       <img src="img/keys/death-star.webp" alt="">
       <span class="label">Slip</span>
     </button>
-    <button class="key key-stop" type="button" id="stop">
-      <span class="label">Stop</span>
-    </button>
     {%- for key in site.data.keys %}
+    {%- if key.removed %}{% continue %}{% endif %}
     <button class="key key-word" type="button" data-sound="snd/{{ key.sound | escape }}" data-added="{{ key.time }}">
       <span class="label">{{ key.label | escape }}</span>
+    </button>
+    {%- endfor %}
+    {%- endcapture %}
+    {{- keys }}
+    {%- for file in sounds %}
+    {%- assign type = file.extname | downcase %}
+    {%- unless type == ".mp3" or type == ".wav" or type == ".m4a" %}{% continue %}{% endunless %}
+    {%- capture sound %}data-sound="snd/{{ file.name | escape }}"{% endcapture %}
+    {%- assign change = site.data.keys | where: "sound", file.name | first %}
+    {%- if change or keys contains sound %}{% continue %}{% endif %}
+    <button class="key key-word" type="button" {{ sound }} data-added="0">
+      <span class="label"></span>
     </button>
     {%- endfor %}
   </main>
@@ -153,7 +171,7 @@ version: 7
     </div>
     <input id="keys-search" type="search" placeholder="Find a sound" aria-label="Find a sound" autocomplete="off">
     <div id="keys-lists" tabindex="-1">
-      <h3 id="added-title">Added keys</h3>
+      <h3 id="added-title">Keys you can change</h3>
       <ul id="added-keys"></ul>
       <h3>Sounds on the site with no key</h3>
       <ul id="free-sounds"></ul>

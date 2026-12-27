@@ -1,13 +1,13 @@
-// Add keys: make a key for a sound on the site, or for an uploaded sound.
-// A change is first kept in this browser. "Save to site" then puts the list of added keys in _data/keys.json
-// and the uploaded sounds in snd/, for all devices. GitHub Pages makes the keys from that list.
+// Add keys: make a key for an uploaded sound, and change the name of a key or remove it.
+// Each sound in snd/ has a key, unless _data/keys.json says that the key was removed.
+// A change is first kept in this browser. "Save to site" then puts the changes in _data/keys.json
+// and the uploaded sounds in snd/, for all devices. GitHub Pages makes the keys from these.
 (function () {
   const { GithubError, readKey, contents, upload, commit } = window.soundboardGithub;
-  const { addKey, removeKey, labelKey } = window.soundboard;
+  const { LABEL_LENGTH, makeLabel, addKey, removeKey, labelKey } = window.soundboard;
   const LIST = '_data/keys.json';
   const TYPES = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4' };
   const MAX_MB = 10; // each visitor loads each key's sound
-  const LABEL_LENGTH = 40;
   const PUBLISH_TIME = 24 * 60 * 60 * 1000; // after this, a saved change must be on the site
   const $ = id => document.getElementById(id);
 
@@ -20,9 +20,9 @@
   const isSound = name => /\.(mp3|wav|m4a)$/i.test(name);
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
-  const site = new Map();    // sound file name -> { label, time }: the added keys on the site
+  const site = new Map();    // sound file name -> { label, time, removed }: the keys on the site that can change
   const changes = new Map(); // sound file name -> { label, time, added, blob, removed, saved }: the changes in this browser
-  const added = new Map();   // sound file name -> the element of an added key on the board
+  const added = new Map();   // sound file name -> the element of its key on the board
   let sounds = null;         // the sound files on the site
 
   board.querySelectorAll('[data-added]').forEach(element => {
@@ -31,19 +31,23 @@
     added.set(name, element);
   });
 
+  try {
+    JSON.parse(board.dataset.removed).forEach(({ sound, label, time }) => site.set(sound, { label, time, removed: true }));
+  } catch {} // the list is only there after GitHub Pages makes the page
+
   // Makes the board show the change.
   function draw(name) {
-    const change = changes.get(name);
-    const wanted = change ? !change.removed : site.has(name);
+    const change = changes.get(name) || site.get(name);
+    const wanted = change && !change.removed;
     const element = added.get(name);
     if (!wanted) {
       if (element) removeKey(element);
       added.delete(name);
       return;
     }
-    const { label } = change || site.get(name);
+    const { label } = change;
     if (element) labelKey(element, label);
-    else added.set(name, addKey(`snd/${name}`, label, change && change.blob ? URL.createObjectURL(change.blob) : ''));
+    else added.set(name, addKey(`snd/${name}`, label, change.blob ? URL.createObjectURL(change.blob) : ''));
   }
 
   // ---------- This browser ----------
@@ -90,7 +94,7 @@
     });
     [...found].sort(([, a], [, b]) => a.added - b.added).forEach(([name, change]) => {
       const onSite = site.get(name);
-      const published = onSite ? onSite.time >= change.time : change.removed;
+      const published = onSite && onSite.time >= change.time;
       if (published || (change.saved && Date.now() - change.time > PUBLISH_TIME)) {
         store('readwrite', keys => keys.delete(name)).catch(() => {});
       } else {
@@ -121,14 +125,6 @@
   }
 
   // ---------- Sounds ----------
-
-  // DuckQuack.mp3 -> Duck Quack
-  function makeLabel(name) {
-    const text = name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' ')
-      .replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2')
-      .replace(/\s+/g, ' ').trim();
-    return (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, LABEL_LENGTH).trim() || 'Sound';
-  }
 
   async function loadSounds() {
     const response = await fetch('sounds.json', { cache: 'no-cache' });
@@ -223,9 +219,10 @@
     button.setAttribute('aria-label', `Remove ${labelOf(name)}`);
     button.addEventListener('click', () => {
       const label = labelOf(name);
+      const index = [...row.parentElement.children].indexOf(row);
       remove(name).then(told(`Removed ${label}`));
       refresh();
-      focusRow('added-keys', 0);
+      focusRow('added-keys', index);
     });
     row.append(input, button);
     return row;
@@ -267,14 +264,15 @@
 
   function refresh() {
     stopPreview();
-    const names = [...added.keys()];
+    const find = $('keys-search').value.trim().toLowerCase();
+    const matches = (name, label) => `${name} ${label}`.toLowerCase().includes(find);
+    const names = [...added.keys()].filter(name => matches(name, labelOf(name)));
     $('added-title').hidden = !names.length;
     $('added-keys').replaceChildren(...names.map(addedRow));
 
     const used = [...board.querySelectorAll('[data-sound]')].map(fileOf);
     const free = (sounds || []).filter(name => !used.includes(name));
-    const find = $('keys-search').value.trim().toLowerCase();
-    const found = free.filter(name => `${name} ${makeLabel(name)}`.toLowerCase().includes(find));
+    const found = free.filter(name => matches(name, makeLabel(name)));
     $('free-sounds').replaceChildren(...found.map(soundRow));
     if (sounds && !found.length) {
       $('free-sounds').append(make('li', 'key-row', free.length ? 'No sound has that name' : 'All sounds have a key'));
@@ -286,7 +284,7 @@
     $('stop').click();
     $('keys-search').value = '';
     $('keys-connect').hidden = true;
-    say(unsaved().length ? 'Some changes are only on this device' : 'Add a sound from the site, or upload one');
+    say(unsaved().length ? 'Some changes are only on this device' : 'Upload a sound, or change a key');
     dialog.showModal();
     refresh();
     try {
@@ -365,10 +363,9 @@
     const keys = file ? JSON.parse(new TextDecoder().decode(bytes)) : [];
     for (const [name, { label, time, removed }] of list) {
       const index = keys.findIndex(key => key.sound === name);
-      if (removed) {
-        if (index >= 0) keys.splice(index, 1);
-      } else if (index >= 0) keys[index] = { sound: name, label, time };
-      else keys.push({ sound: name, label, time });
+      const key = { sound: name, label, time, ...(removed && { removed }) };
+      if (index >= 0) keys[index] = key;
+      else keys.push(key);
     }
     files.push({ path: LIST, content: `${JSON.stringify(keys, null, 2)}\n` });
     return files;
