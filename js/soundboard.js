@@ -319,15 +319,27 @@
     return (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, LABEL_LENGTH).trim() || 'Sound';
   }
 
+  let pictures = {}; // sound file name -> its picture in img/keys/
+  try {
+    pictures = JSON.parse(board.dataset.pictures) || {};
+  } catch {} // the list is only there after GitHub Pages makes the page
+
   // source: where the sound is, if it is not on the site yet
   function addKey(sound, label, source) {
     const key = document.createElement('button');
     key.type = 'button';
-    key.className = 'key key-word';
+    const picture = !source && pictures[sound.split('/').pop()];
+    key.className = picture ? 'key' : 'key key-word';
     key.dataset.sound = sound;
     key.dataset.added = '';
     const text = document.createElement('span');
     text.className = 'label';
+    if (picture) {
+      const image = new Image();
+      image.alt = '';
+      image.src = `img/keys/${picture}`;
+      key.append(image);
+    }
     key.append(text);
     labelKey(key, label);
     makePlayer(key, source);
