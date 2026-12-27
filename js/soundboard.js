@@ -27,13 +27,52 @@
     if (current === player) show(players.find(p => p.key.classList.contains('playing')) || null);
   }
 
-  function makePlayer(key, source = key.dataset.sound) {
-    const audio = new Audio(source);
+  // A browser can have only so many sounds open at one time, and all the sounds together are a large download.
+  // So a sound is opened when its key comes into view or is pressed, and the oldest ones are closed again.
+  const MAX_OPEN = 30;
+  const opened = new Set();
+
+  function openSound(player, pressed) {
+    if (!opened.delete(player)) {
+      if (opened.size >= MAX_OPEN) {
+        const unused = [...opened].filter(other => other.audio.paused);
+        const oldest = unused.find(other => !other.visible) || (pressed && unused[0]);
+        if (oldest) closeSound(oldest);
+        else if (!pressed) return;
+      }
+      player.audio.src = player.source;
+    }
+    opened.add(player); // at the end, as the newest
+  }
+
+  function closeSound(player) {
+    if (!opened.delete(player)) return;
+    player.audio.removeAttribute('src');
+    player.audio.load();
+  }
+
+  const watcher = new IntersectionObserver(entries => entries.forEach(entry => {
+    const player = players.find(p => p.key === entry.target);
+    if (!player) return;
+    player.visible = entry.isIntersecting;
+    if (player.visible) openSound(player);
+  }), { rootMargin: '200px 0px' });
+
+  function makePlayer(key, source) {
+    const audio = new Audio();
     audio.preload = 'auto';
-    const player = { key, audio, get name() { return nameOf(key); } };
+    const player = {
+      key,
+      audio,
+      source: source || key.dataset.sound.split('/').map(encodeURIComponent).join('/'),
+      visible: false,
+      get name() { return nameOf(key); },
+    };
     players.push(player);
+    watcher.observe(key);
 
     key.addEventListener('click', () => {
+      openSound(player, true);
       audio.currentTime = 0;
       key.classList.add('playing');
       audio.play().catch(error => {
@@ -61,8 +100,9 @@
 
   // Move keys: drag a key to a new place. The order is kept in this browser only.
   const STORE = 'soundboard-order';
-  const EDGE = 70; // px from the top or bottom of the window where a drag scrolls the page
+  const EDGE = 70; // px from the display or the bottom of the window where a drag scrolls the page
   const board = document.querySelector('main');
+  const deck = document.querySelector('.deck'); // the display and Stop
   const moveButton = document.getElementById('move');
   const resetButton = document.getElementById('reset-order');
   const moveBar = document.getElementById('move-bar');
@@ -76,7 +116,7 @@
     saved = JSON.parse(localStorage.getItem(STORE));
   } catch (error) {} // storage is off, or the value is damaged
 
-  const idOf = key => key.dataset.sound || key.id;
+  const idOf = key => key.dataset.sound;
   const isOriginal = () => order.every((key, i) => key === original[i]);
 
   function loadOrder() {
@@ -122,39 +162,6 @@
     });
   }
 
-  // Computer keyboard: the letters follow the places, not the sounds. On a wide screen, the three rows
-  // of the board are the left six letters of the three letter rows. "Move keys" changes which letter plays a sound.
-  // Added keys get the numbers, then the letters that are left. After that, a key has no letter.
-  const LETTERS = 'QWERTYASDFGHZXCVBN1234567890UIOPJKLM';
-
-  function showLetters() {
-    order.forEach((key, i) => {
-      const letter = LETTERS[i] || '';
-      let badge = key.querySelector('.letter');
-      if (!badge) {
-        badge = document.createElement('span');
-        badge.className = 'letter';
-        badge.setAttribute('aria-hidden', 'true'); // aria-keyshortcuts tells it to screen readers
-        key.append(badge);
-      }
-      badge.textContent = letter;
-      if (letter) key.setAttribute('aria-keyshortcuts', letter);
-      else key.removeAttribute('aria-keyshortcuts');
-    });
-  }
-
-  document.addEventListener('keydown', event => {
-    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
-    // Moving keys and editing images make no sound, and the image window has its own keys.
-    if (moving || document.body.classList.contains('picturing') || document.querySelector('dialog[open]')) return;
-    const index = event.key.length === 1 ? LETTERS.indexOf(event.key.toUpperCase()) : -1;
-    const key = event.key === 'Escape' ? document.getElementById('stop') : order[index];
-    if (!key) return;
-    event.preventDefault();
-    document.body.classList.add('keyboard'); // shows the letters on a tablet with a keyboard
-    key.click();
-  });
-
   // The board gets higher with the number of rows. css/soundboard.css uses these numbers.
   function countRows() {
     [3, 6].forEach(columns => board.style.setProperty(`--rows-${columns}`, Math.ceil(order.length / columns)));
@@ -165,7 +172,6 @@
     const scroll = window.scrollY;
     original.forEach(key => { key.style.order = ''; });
     board.append(...order);
-    showLetters();
     countRows();
     if (window.scrollY !== scroll) window.scrollTo(0, scroll); // the board was empty for a moment, so the page got shorter
     if (board.contains(focused)) focused.focus({ preventScroll: true });
@@ -192,7 +198,6 @@
       moveTo(key, target);
       // Only the CSS order changes here. If the key moves in the page itself, the browser can end the drag.
       slide(() => order.forEach((other, i) => { other.style.order = i; }), key);
-      showLetters();
       announce(key);
     }
     key.style.transform = `translate(${x - slots[target].x}px, ${y - slots[target].y}px) scale(1.06)`;
@@ -202,7 +207,8 @@
     if (!drag) return;
     const bottom = moveBar.getBoundingClientRect().top;
     const { y } = drag.pointer;
-    const past = y < EDGE ? y - EDGE : Math.max(0, y - (bottom - EDGE));
+    const top = deck.getBoundingClientRect().bottom + EDGE;
+    const past = y < top ? y - top : Math.max(0, y - (bottom - EDGE));
     if (past) {
       const start = window.scrollY;
       window.scrollBy(0, Math.max(-12, Math.min(12, past / 5)));
@@ -303,6 +309,16 @@
     key.classList.toggle('key-long', label.length > 20 || /\S{11}/.test(label)); // a long name or word gets small letters
   }
 
+  const LABEL_LENGTH = 50;
+
+  // DuckQuack.mp3 -> Duck Quack
+  function makeLabel(name) {
+    const text = name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' ')
+      .replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2')
+      .replace(/\s+/g, ' ').trim();
+    return (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, LABEL_LENGTH).trim() || 'Sound';
+  }
+
   // source: where the sound is, if it is not on the site yet
   function addKey(sound, label, source) {
     const key = document.createElement('button');
@@ -314,7 +330,7 @@
     text.className = 'label';
     key.append(text);
     labelKey(key, label);
-    makePlayer(key, source || sound);
+    makePlayer(key, source);
     original.push(key);
     order = loadOrder();
     placeKeys();
@@ -326,6 +342,8 @@
     const [player] = players.splice(players.findIndex(p => p.key === key), 1);
     player.audio.pause();
     release(player);
+    watcher.unobserve(key);
+    closeSound(player);
     key.dispatchEvent(new CustomEvent('key-removed', { bubbles: true }));
     original.splice(original.indexOf(key), 1);
     order = loadOrder();
@@ -333,13 +351,13 @@
     placeKeys();
   }
 
-  window.soundboard = { addKey, removeKey, labelKey };
+  window.soundboard = { LABEL_LENGTH, makeLabel, addKey, removeKey, labelKey };
 
-  original.filter(key => 'added' in key.dataset).forEach(key => labelKey(key, nameOf(key)));
+  // A key that was made from a file in snd/ has no name yet.
+  original.filter(key => 'added' in key.dataset)
+    .forEach(key => labelKey(key, nameOf(key) || makeLabel(key.dataset.sound.split('/').pop())));
   order = loadOrder();
-  if (isOriginal()) {
-    showLetters();
-    countRows();
-  } else placeKeys();
+  if (isOriginal()) countRows();
+  else placeKeys();
   moveBar.hidden = false;
 })();

@@ -21,6 +21,7 @@
   --lcd: #b7c79a;
   --lcd-ink: #26301a;
   --gap: 10px;
+  --deck-space: 8px;
 }
 
 * {
@@ -91,6 +92,32 @@ h1 {
   outline-offset: -4px;
 }
 
+/* The display and Stop. They use the same columns as the keys, so Stop is above the last column.
+   They stay in view, because the board is long. */
+.deck {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+  margin: calc(-1 * var(--deck-space)) 0;
+  padding: max(var(--deck-space), env(safe-area-inset-top)) 0 var(--deck-space);
+  background: var(--case);
+}
+
+.deck .screen {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  grid-column: 1 / -2;
+  min-width: 0;
+}
+
+.deck .key-stop {
+  margin-bottom: 7px; /* its shadow ends at the bottom of the display */
+}
+
 .screen {
   padding: 8px 14px 12px;
   border-radius: 8px;
@@ -102,10 +129,13 @@ h1 {
 
 #now {
   margin: 0;
-  font: 2rem/1.15 VT323, monospace;
-  white-space: nowrap;
+  font: 1.625rem/1 VT323, monospace;
+  height: 2em; /* two lines, so the keys stay in place */
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .meter {
@@ -154,6 +184,7 @@ main {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+  scroll-margin: 140px 0 90px; /* the display and the buttons at the bottom can cover a key */
   transition: transform 0.06s, box-shadow 0.06s;
 }
 
@@ -169,28 +200,6 @@ main {
 .emoji {
   font-size: 2.75rem;
   line-height: 1.1;
-}
-
-/* The letter on a computer keyboard that plays the key. Phones do not show it. */
-.letter {
-  display: none;
-  position: absolute;
-  top: 8px;
-  left: 10px;
-  font-size: 0.875rem;
-  font-weight: 700;
-  line-height: 1;
-  pointer-events: none;
-}
-
-.keyboard .letter {
-  display: block;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .letter {
-    display: block;
-  }
 }
 
 .key-word {
@@ -285,32 +294,27 @@ main {
   overflow-anchor: none;
 }
 
-.moving .key {
+.moving main .key {
   outline: 3px dashed #2456d6;
   outline-offset: -4px;
   cursor: grab;
   touch-action: none; /* a finger on a key moves the key, not the page */
 }
 
-.moving .key-word,
-.moving .key-stop {
+.moving main .key-word {
   outline-color: #fff;
 }
 
-.moving .key:focus-visible {
+.moving main .key:focus-visible {
   outline: 4px solid #2456d6;
   outline-offset: 3px;
 }
 
-.moving .key.dragging {
+.moving main .key.dragging {
   z-index: 2;
   box-shadow: 0 7px 0 var(--side), 0 18px 24px rgb(43 23 54 / 0.45);
   cursor: grabbing;
   transition: none;
-}
-
-#image-preview .letter {
-  display: none;
 }
 
 /* Edit images: one mode at a time, so each mode hides the button of the other one */
@@ -343,8 +347,10 @@ main {
   outline-color: #fff;
 }
 
+.moving .key-stop,
 .picturing .key-stop {
   opacity: 0.4;
+  pointer-events: none;
 }
 
 /* An image is held above this key or window */
@@ -571,6 +577,10 @@ noscript p {
     gap: 20px;
   }
 
+  .deck {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
   main {
     grid-template-columns: repeat(6, minmax(0, 1fr));
     grid-auto-rows: minmax(120px, 1fr);
@@ -587,7 +597,12 @@ noscript p {
   }
 
   #now {
+    display: block;
+    height: auto;
     font-size: 2.75rem;
+    line-height: 1.15;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }
 
