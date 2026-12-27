@@ -1,6 +1,6 @@
 ---
 # Add 1 for each change to the soundboard. The page shows this number, and browsers then load the new files.
-version: 8
+version: 9
 ---
 <!doctype html>
 <html lang="en">
@@ -48,11 +48,12 @@ version: 8
        This is the original order. If a person moved the keys, js/soundboard.js puts them in that person's order.
        _data/keys.json has the changes from "Add keys": the names of keys, and the keys that were removed.
        Its keys come after the original keys. The keys for all other sounds in snd/ come last.
+       _data/pictures.json has the picture in img/keys/ for each of these keys. A key with no picture shows its name in large letters.
        data-images lists the images from "Edit images". js/soundboard-images.js puts them on the keys. -->
   {% assign images = site.static_files | where_exp: "file", "file.path contains '/img/custom/'" %}
   {% assign sounds = site.static_files | where_exp: "file", "file.path contains '/snd/'" | sort_natural: "name" %}
   {% assign removed = site.data.keys | where_exp: "key", "key.removed" %}
-  <main data-images="{{ images | map: "path" | jsonify | escape }}" data-removed="{{ removed | jsonify | escape }}">
+  <main data-images="{{ images | map: "path" | jsonify | escape }}" data-removed="{{ removed | jsonify | escape }}" data-pictures="{{ site.data.pictures | jsonify | escape }}">
     {%- capture keys %}
     <button class="key" type="button" data-sound="snd/RecordScratch.mp3">
       <img src="img/keys/record.webp" alt="">
@@ -90,10 +91,12 @@ version: 8
       <span class="emoji" aria-hidden="true">🥁</span>
       <span class="label">Badum Tss</span>
     </button>
-    <button class="key key-word" type="button" data-sound="snd/ausa.wav">
+    <button class="key" type="button" data-sound="snd/ausa.wav">
+      <img src="img/keys/briefcase.webp" alt="">
       <span class="label">AUSA</span>
     </button>
-    <button class="key key-word" type="button" data-sound="snd/chaccaron.mp3">
+    <button class="key" type="button" data-sound="snd/chaccaron.mp3">
+      <img src="img/keys/dancer.webp" alt="">
       <span class="label">Chaccaron</span>
     </button>
     <button class="key" type="button" data-sound="snd/DeezNutsShort.mp3">
@@ -104,13 +107,16 @@ version: 8
       <img src="img/keys/price-is-right.webp" alt="">
       <span class="label">TPR: Losing Horn</span>
     </button>
-    <button class="key key-word" type="button" data-sound="snd/The-Ting-Goes-Skrra.mp3">
+    <button class="key" type="button" data-sound="snd/The-Ting-Goes-Skrra.mp3">
+      <img src="img/keys/water-pistol.webp" alt="">
       <span class="label">Ting Goes Skrrr</span>
     </button>
-    <button class="key key-word" type="button" data-sound="snd/thug-life.wav">
+    <button class="key" type="button" data-sound="snd/thug-life.wav">
+      <img src="img/keys/sunglasses.webp" alt="">
       <span class="label">Thug Life</span>
     </button>
-    <button class="key key-word" type="button" data-sound="snd/whip-nae-nae.wav">
+    <button class="key" type="button" data-sound="snd/whip-nae-nae.wav">
+      <img src="img/keys/disco.webp" alt="">
       <span class="label">Whip, Nae Nae</span>
     </button>
     <button class="key" type="button" data-sound="snd/CartoonSlip.mp3">
@@ -119,7 +125,11 @@ version: 8
     </button>
     {%- for key in site.data.keys %}
     {%- if key.removed %}{% continue %}{% endif %}
-    <button class="key key-word" type="button" data-sound="snd/{{ key.sound | escape }}" data-added="{{ key.time }}">
+    {%- assign picture = site.data.pictures[key.sound] %}
+    <button class="key{% unless picture %} key-word{% endunless %}" type="button" data-sound="snd/{{ key.sound | escape }}" data-added="{{ key.time }}">
+      {%- if picture %}
+      <img src="img/keys/{{ picture }}" alt="">
+      {%- endif %}
       <span class="label">{{ key.label | escape }}</span>
     </button>
     {%- endfor %}
@@ -131,7 +141,11 @@ version: 8
     {%- capture sound %}data-sound="snd/{{ file.name | escape }}"{% endcapture %}
     {%- assign change = site.data.keys | where: "sound", file.name | first %}
     {%- if change or keys contains sound %}{% continue %}{% endif %}
-    <button class="key key-word" type="button" {{ sound }} data-added="0">
+    {%- assign picture = site.data.pictures[file.name] %}
+    <button class="key{% unless picture %} key-word{% endunless %}" type="button" {{ sound }} data-added="0">
+      {%- if picture %}
+      <img src="img/keys/{{ picture }}" alt="">
+      {%- endif %}
       <span class="label"></span>
     </button>
     {%- endfor %}
