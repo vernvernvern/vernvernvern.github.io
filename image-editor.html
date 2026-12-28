@@ -1,6 +1,6 @@
 ---
 # Add 1 for each change to the image editor. The page shows this number, and browsers then load the new files.
-version: 2
+version: 3
 ---
 <!doctype html>
 <html lang="en">
@@ -75,18 +75,33 @@ version: 2
       </section>
 
       <section class="track" aria-labelledby="tools-title">
-        <h2 id="tools-title">Select or crop</h2>
-        <div class="four" role="group" aria-label="Tool">
+        <h2 id="tools-title">Tools</h2>
+        <div class="five" role="group" aria-label="Tool">
           <button class="key small" type="button" data-tool="crop">Crop</button>
           <button class="key small" type="button" data-tool="box">Box</button>
           <button class="key small" type="button" data-tool="draw">Draw</button>
           <button class="key small" type="button" data-tool="colour">Color</button>
+          <button class="key small" type="button" data-tool="eraser">Eraser</button>
         </div>
 
         <div class="edits" id="crop-tools">
           <button class="key small dark" type="button" data-edit="crop">Crop to frame</button>
           <button class="key small dark" type="button" id="square">Square frame</button>
           <button class="key small dark" type="button" data-edit="trim">Cut empty edges</button>
+        </div>
+
+        <div class="track" id="eraser-tools">
+          <div class="two" role="group" aria-label="Shape of the eraser">
+            <button class="key small" type="button" data-shape="round">Round</button>
+            <button class="key small" type="button" data-shape="square">Square</button>
+          </div>
+          <div class="mark size">
+            <button class="key small" type="button" data-size="-1" aria-label="Smaller eraser">−</button>
+            <label class="volume"><span>Size: <output id="size-text"></output></span>
+              <input id="size" type="range" min="1" max="100" value="20">
+            </label>
+            <button class="key small" type="button" data-size="1" aria-label="Larger eraser">+</button>
+          </div>
         </div>
 
         <div class="track" id="select-tools">
