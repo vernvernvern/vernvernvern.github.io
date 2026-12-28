@@ -11,20 +11,31 @@
   const MODEL_SIDE = 320; // the same as in js/image-editor-subject.js
   const GRIP = 26; // px on the screen: how near a press must be to move an edge of the frame
   const MAX_ZOOM = 12;
+  const MAX_LAYERS = 8;
+  const SELECT_TOOLS = ['box', 'draw', 'colour'];
+  const PIXEL_EDITS = ['erase', 'keep', 'swap', 'all', 'find', 'subject', 'background'];
+  const HIDDEN = 'This layer is hidden. Press Show first';
   const $ = id => document.getElementById(id);
 
   // ---------- State ----------
 
-  let picture = null;   // an ImageData. Each change makes a new one.
-  let mask = null;      // the selected pixels, or null
-  let kept = null;      // the picture that was last opened, saved or downloaded
+  // A layer is never changed in place: each change makes a new layer and a new list.
+  // picture: an ImageData. x, y: where its top left corner is on the image. scale: its size on the image.
+  // color: the color of a layer that is one color, for example '#ffc21a', or ''.
+  let nextId = 1;
+  let doc = null;       // the size of the image: { width, height }, or null when no image is open
+  let layers = [];      // the bottom layer is first
+  let active = 0;       // the id of the chosen layer. The tools change only this one.
+  let mask = null;      // the selected pixels of the chosen layer, or null
+  let kept = layers;    // the layers that were last opened, saved or downloaded
   let undo = [];
   let redo = [];
   let tool = 'crop';
   let mode = 'new';
   let shape = 'round';  // the eraser
   let pointer = null;   // where to show the outline of the eraser on the stage
-  let frame = null;     // the crop frame, in pixels of the picture: { x, y, w, h }
+  let openAs = 'new';   // what a chosen image becomes: 'new' or 'layer'
+  let frame = null;     // the crop frame, in pixels of the image: { x, y, w, h }
   let view = { scale: 1, x: 0, y: 0 }; // where the picture is on the stage
   let fit = true;       // show all of the picture
   let busy = false;
@@ -42,7 +53,9 @@
     return canvas;
   };
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-  const unsaved = () => picture !== kept;
+  const unsaved = () => layers !== kept;
+  const current = () => layers.find(layer => layer.id === active);
+  const change = (fields, id = active) => layers.map(layer => (layer.id === id ? { ...layer, ...fields } : layer));
 
   // The message is on the screen at the top. When that is out of view, also show it at the bottom of the window.
   let toastTimer = 0;
@@ -59,14 +72,35 @@
 
   // ---------- Screen ----------
 
-  let shown = null;     // the picture as a canvas
+  let canvases = new Map(); // each picture of the layers as a canvas
+  let drawnLayers = null;
+  let drawnActive = 0;
   let overlay = null;   // the mask as a canvas
   let drawnMask = null;
   let previewTimer = 0;
 
+  function canvasFor(picture) {
+    if (!canvases.has(picture)) canvases.set(picture, canvasOf(picture));
+    return canvases.get(picture);
+  }
+
+  // All the layers as one canvas
+  function flatten() {
+    const canvas = document.createElement('canvas');
+    canvas.width = doc.width;
+    canvas.height = doc.height;
+    const context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    layers.filter(layer => !layer.hidden).forEach(({ picture, x, y, scale }) => {
+      context.drawImage(canvasFor(picture), x, y, picture.width * scale, picture.height * scale);
+    });
+    return canvas;
+  }
+  const flatPixels = () => flatten().getContext('2d').getImageData(0, 0, doc.width, doc.height);
+
   // Red and white stripes, so that you can see the selection on each colour
   function drawMask() {
-    const { width, height } = picture;
+    const { width, height } = current().picture;
     const image = new ImageData(width, height);
     const out = new Uint32Array(image.data.buffer); // ABGR
     const stripe = Math.max(2, Math.round(Math.max(width, height) / 90));
@@ -85,8 +119,8 @@
   function fitView() {
     const margin = 14; // room for the grips of the frame
     const [width, height] = [stage.clientWidth, stage.clientHeight];
-    const scale = Math.min((width - margin * 2) / picture.width, (height - margin * 2) / picture.height, 4);
-    return { scale, x: (width - picture.width * scale) / 2, y: (height - picture.height * scale) / 2 };
+    const scale = Math.min((width - margin * 2) / doc.width, (height - margin * 2) / doc.height, 4);
+    return { scale, x: (width - doc.width * scale) / 2, y: (height - doc.height * scale) / 2 };
   }
 
   // Keeps the picture on the stage. In the direction where all of it fits, it stays in the middle.
@@ -96,11 +130,11 @@
     fit = scale <= all.scale;
     if (fit) { view = all; return; }
     const place = (at, room, size) => (size <= room ? (room - size) / 2 : clamp(at, room - size - 14, 14));
-    view = { scale, x: place(x, stage.clientWidth, picture.width * scale), y: place(y, stage.clientHeight, picture.height * scale) };
+    view = { scale, x: place(x, stage.clientWidth, doc.width * scale), y: place(y, stage.clientHeight, doc.height * scale) };
   }
 
   function zoomAt(factor, x = stage.clientWidth / 2, y = stage.clientHeight / 2) {
-    if (!picture) return;
+    if (!doc) return;
     const scale = clamp(view.scale * factor, fitView().scale, MAX_ZOOM);
     moveView(scale, x - (x - view.x) * scale / view.scale, y - (y - view.y) * scale / view.scale);
     refresh();
@@ -115,10 +149,10 @@
     }
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
     pen.clearRect(0, 0, width, height);
-    if (!picture) return;
+    if (!doc) return;
     if (fit) view = fitView();
     const { scale, x, y } = view;
-    const box = [x, y, picture.width * scale, picture.height * scale];
+    const box = [x, y, doc.width * scale, doc.height * scale];
 
     // Squares show where the picture is clear
     pen.save();
@@ -132,28 +166,43 @@
     for (let row = 0; row * square < height; row++) {
       for (let column = row % 2; column * square < width; column += 2) pen.fillRect(column * square, row * square, square, square);
     }
-    pen.imageSmoothingEnabled = scale < 3; // show the pixels when they are large
     pen.imageSmoothingQuality = 'high';
-    pen.drawImage((drag && drag.canvas) || shown, ...box);
-    if (mask && tool !== 'crop' && tool !== 'eraser') {
+    for (const layer of layers) {
+      if (layer.hidden) continue;
+      const chosen = layer.id === active;
+      const { picture, x: left, y: top, scale: size } = chosen && drag && drag.place ? { ...layer, ...drag.place } : layer;
+      const place = [x + left * scale, y + top * scale, picture.width * size * scale, picture.height * size * scale];
+      pen.imageSmoothingEnabled = scale * size < 3; // show the pixels when they are large
+      pen.drawImage((chosen && drag && drag.canvas) || canvasFor(picture), ...place);
+      if (!chosen || !mask || !SELECT_TOOLS.includes(tool)) continue;
       if (drawnMask !== mask) { overlay = drawMask(); drawnMask = mask; }
-      pen.drawImage(overlay, ...box);
+      pen.drawImage(overlay, ...place);
     }
     pen.restore();
 
     if (tool === 'crop') drawFrame(x + frame.x * scale, y + frame.y * scale, frame.w * scale, frame.h * scale, box);
+    if (tool === 'move') drawFrame(...stageBox({ ...current(), ...(drag && drag.place) }));
     if (drag && drag.path) drawPath();
     if (tool === 'eraser' && pointer) drawEraser();
   }
 
-  function drawFrame(x, y, w, h, box) {
-    pen.save();
+  // Where a layer is on the stage: [x, y, width, height]
+  const stageBox = ({ picture, x, y, scale }) => [
+    view.x + x * view.scale, view.y + y * view.scale,
+    picture.width * scale * view.scale, picture.height * scale * view.scale,
+  ];
+
+  function shade(x, y, w, h, box) {
     pen.beginPath();
     pen.rect(...box);
     pen.rect(x, y, w, h);
     pen.fillStyle = 'rgb(18 8 26 / 0.62)';
     pen.fill('evenodd');
-    pen.restore();
+  }
+
+  // box: the image. The part of it that is not in the frame gets dark.
+  function drawFrame(x, y, w, h, box) {
+    if (box) shade(x, y, w, h, box);
     pen.strokeStyle = '#d9261c';
     pen.lineWidth = 2;
     pen.strokeRect(x, y, w, h);
@@ -204,11 +253,12 @@
   }
 
   function refresh() {
-    stage.classList.toggle('empty', !picture);
-    $('length').textContent = picture ? `${picture.width} × ${picture.height}` : '';
+    stage.classList.toggle('empty', !doc);
+    $('length').textContent = doc ? `${doc.width} × ${doc.height}` : '';
     $('crop-tools').hidden = tool !== 'crop';
     $('eraser-tools').hidden = tool !== 'eraser';
-    $('select-tools').hidden = tool === 'crop' || tool === 'eraser';
+    $('select-tools').hidden = !SELECT_TOOLS.includes(tool);
+    $('move-tools').hidden = tool !== 'move';
     $('range-field').hidden = tool !== 'colour';
     document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool));
     document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
@@ -217,8 +267,10 @@
     draw();
     $('undo').disabled = !undo.length;
     $('redo').disabled = !redo.length;
-    $('zoom-in').disabled = !picture || view.scale >= MAX_ZOOM;
-    $('zoom-out').disabled = !picture || fit;
+    $('zoom-in').disabled = !doc || view.scale >= MAX_ZOOM;
+    $('zoom-out').disabled = !doc || fit;
+    showLayers();
+    showOpenAs();
     clearTimeout(previewTimer);
     previewTimer = setTimeout(showPreview, 60);
   }
@@ -227,10 +279,10 @@
   function showPreview() {
     const key = document.createElement('div');
     key.className = 'key';
-    if (picture) {
+    if (doc) {
       const image = new Image();
       image.alt = '';
-      image.src = shrink(shown, SIZE).toDataURL();
+      image.src = shrink(flatten(), SIZE).toDataURL();
       key.append(image);
     }
     const label = document.createElement('span');
@@ -242,34 +294,125 @@
     $('preview').replaceChildren(key);
   }
 
+  function thumbnail({ picture }) {
+    const [width, height] = [44, 36];
+    const canvas = document.createElement('canvas');
+    canvas.width = width * 2;
+    canvas.height = height * 2;
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    const scale = Math.min(canvas.width / picture.width, canvas.height / picture.height);
+    const [w, h] = [picture.width * scale, picture.height * scale];
+    const context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(canvasFor(picture), (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+    return canvas;
+  }
+
+  function showLayers() {
+    $('layer-tools').hidden = !doc;
+    if (!doc) return;
+    $('layer-size').textContent = `${Math.round(current().scale * 100)}%`;
+    if (drawnLayers === layers && drawnActive === active) return;
+    drawnLayers = layers;
+    drawnActive = active;
+    const at = layers.indexOf(current());
+    document.querySelector('[data-edit=up]').disabled = at === layers.length - 1;
+    document.querySelector('[data-edit=down]').disabled = !at;
+    document.querySelector('[data-edit=removeLayer]').disabled = layers.length === 1;
+    if (current().color) $('color').value = current().color;
+    const focused = document.activeElement.id;
+    $('layers').replaceChildren(...[...layers].reverse().map(layer => {
+      const row = document.createElement('li');
+      row.classList.toggle('active', layer.id === active);
+      row.classList.toggle('layer-hidden', layer.hidden);
+      const name = document.createElement('button');
+      name.type = 'button';
+      name.id = `layer-${layer.id}`;
+      name.className = 'layer-name';
+      name.setAttribute('aria-pressed', layer.id === active);
+      const label = document.createElement('span');
+      label.textContent = layer.name;
+      name.append(thumbnail(layer), label);
+      name.addEventListener('click', () => choose(layer.id));
+      const eye = document.createElement('button');
+      eye.type = 'button';
+      eye.id = `eye-${layer.id}`;
+      eye.className = 'layer-eye';
+      eye.textContent = layer.hidden ? 'Show' : 'Hide';
+      eye.setAttribute('aria-label', `${eye.textContent} ${layer.name}`);
+      eye.addEventListener('click', () => {
+        if (busy || drag) return;
+        apply({ layers: change({ hidden: !layer.hidden }, layer.id) });
+        say(layer.hidden ? `${layer.name} is on` : `${layer.name} is hidden`);
+      });
+      row.append(name, eye);
+      return row;
+    }));
+    if (/^(layer|eye)-/.test(focused) && $(focused)) $(focused).focus({ preventScroll: true });
+  }
+
+  function choose(id) {
+    if (busy || drag || id === active) return;
+    active = id;
+    mask = null; // a selection is for one layer
+    refresh();
+    say(`${current().name}: the tools now change this layer`);
+  }
+
+  // With an image open, a chosen image can also become a new layer.
+  function showOpenAs() {
+    if (!doc) openAs = 'new';
+    $('open-as').hidden = !doc;
+    document.querySelectorAll('[data-open-as]').forEach(b => b.setAttribute('aria-pressed', b.dataset.openAs === openAs));
+    $('pictures-for').textContent = openAs === 'layer' ? 'Image for the new layer' : 'Choose an image';
+  }
+  document.querySelectorAll('[data-open-as]').forEach(button => button.addEventListener('click', () => {
+    openAs = button.dataset.openAs;
+    refresh();
+  }));
+  $('add-image').addEventListener('click', () => {
+    if (busy) return;
+    if (layers.length >= MAX_LAYERS) return say(FULL);
+    openAs = 'layer';
+    $('pictures-panel').open = true;
+    refresh();
+    $('pictures-for').scrollIntoView({ block: 'start' });
+    say('Choose an image for the new layer');
+  });
+
   new ResizeObserver(draw).observe(stage);
 
   // ---------- History ----------
 
-  const snapshot = () => ({ picture, mask });
-  const wholeFrame = () => ({ x: 0, y: 0, w: picture.width, h: picture.height });
+  const snapshot = () => ({ doc, layers, active, mask });
 
   function show(state) {
-    const changed = state.picture !== picture;
-    const resized = changed && (!picture || state.picture.width !== picture.width || state.picture.height !== picture.height);
-    ({ picture, mask } = state);
-    if (changed) shown = canvasOf(picture);
+    const resized = !doc || state.doc.width !== doc.width || state.doc.height !== doc.height;
+    ({ doc, layers, active, mask } = state);
+    canvases = new Map([...canvases].filter(([picture]) => layers.some(layer => layer.picture === picture)));
     if (resized) {
-      frame = wholeFrame();
+      frame = { x: 0, y: 0, w: doc.width, h: doc.height };
       fit = true;
     }
     refresh();
   }
 
-  function apply(state) {
-    undo.push(snapshot());
+  function remember(before) {
+    undo.push(before);
     redo = [];
-    show({ ...snapshot(), ...state });
     const bytes = () => {
-      const used = new Set([...undo, snapshot()].flatMap(s => [s.picture.data, s.mask]).filter(Boolean));
+      const used = new Set([...undo, snapshot()].flatMap(s => [s.mask, ...s.layers.map(layer => layer.picture.data)]).filter(Boolean));
       return [...used].reduce((sum, list) => sum + list.length, 0);
     };
     while (undo.length > 1 && bytes() > HISTORY_BYTES) undo.shift();
+  }
+
+  function apply(state) {
+    const before = snapshot();
+    show({ ...before, ...state });
+    remember(before);
+    refresh(); // Undo is now possible
   }
 
   function step(from, to, message) {
@@ -303,8 +446,8 @@
     context.fillStyle = '#808080';
     context.fillRect(0, 0, MODEL_SIDE, MODEL_SIDE);
     context.imageSmoothingQuality = 'high';
-    context.drawImage(shown, 0, 0, MODEL_SIDE, MODEL_SIDE);
-    const { data, width, height } = picture;
+    context.drawImage(canvasFor(current().picture), 0, 0, MODEL_SIDE, MODEL_SIDE);
+    const { data, width, height } = current().picture;
     try {
       worker = worker || new Worker('js/image-editor-subject.js');
       const answer = await new Promise((resolve, reject) => {
@@ -321,44 +464,104 @@
   }
 
   async function subjectMask() {
+    if (current().color) throw new ImageError(ONE_COLOR);
     say(worker ? 'Finding the subject' : 'Finding the subject. The first time takes longer');
     const found = await findSubject();
-    if (!found || pixels.share(picture, found) < 0.002) {
+    if (!found || pixels.share(current().picture, found) < 0.002) {
       throw new ImageError('No clear subject found. Use Box or Draw to select it');
     }
     return found;
   }
 
+  const ONE_COLOR = 'This layer is one color. Choose an image layer first';
+  const FULL = `You can have ${MAX_LAYERS} layers. Delete one first`;
   const FIX = 'To fix it, press Undo, then Select subject';
 
   // ---------- Edits ----------
-  // Each one gives the new picture, the new mask, or both, and a message. A string means that nothing changed.
+  // Each one gives the changed parts of the state, and a message. A string means that nothing changed.
+
+  const newLayer = fields => ({ id: nextId++, x: 0, y: 0, scale: 1, hidden: false, color: '', ...fields });
+  const paint = picture => ({ layers: change({ picture }), mask: null });
+
+  function solid(color, width, height) {
+    const picture = new ImageData(width, height);
+    new Uint32Array(picture.data.buffer).fill(new Uint32Array(new Uint8ClampedArray([...rgb(color), 255]).buffer)[0]);
+    return picture;
+  }
+  const rgb = color => [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16));
+
+  // Cuts the image, and each layer, to the box. A layer outside the box becomes one clear pixel.
+  function cut(box) {
+    return layers.map(layer => {
+      const { picture, x, y, scale } = layer;
+      const side = (start, length, at, size) => {
+        const from = clamp(Math.floor((start - at) / scale), 0, size - 1);
+        return [from, clamp(Math.ceil((start + length - at) / scale), from + 1, size) - from];
+      };
+      const outside = x >= box.x + box.w || y >= box.y + box.h || x + picture.width * scale <= box.x || y + picture.height * scale <= box.y;
+      if (outside) return { ...layer, picture: new ImageData(1, 1), x: 0, y: 0, scale: 1 };
+      const [left, width] = side(box.x, box.w, x, picture.width);
+      const [top, height] = side(box.y, box.h, y, picture.height);
+      return {
+        ...layer,
+        picture: canvasFor(picture).getContext('2d').getImageData(left, top, width, height),
+        x: x + left * scale - box.x,
+        y: y + top * scale - box.y,
+      };
+    });
+  }
+  const cropTo = box => ({ doc: { width: box.w, height: box.h }, layers: cut(box), mask: null });
+
+  // Changes the size of a layer. The middle of it stays in place.
+  function resize(layer, scale) {
+    const { width, height } = layer.picture;
+    const low = Math.min(1, 4 / Math.min(width, height));
+    const high = Math.max(1, 4 * Math.max(doc.width, doc.height) / Math.max(width, height));
+    const next = clamp(scale, low, high);
+    return {
+      scale: next,
+      x: Math.round(layer.x + width * (layer.scale - next) / 2),
+      y: Math.round(layer.y + height * (layer.scale - next) / 2),
+    };
+  }
+  const middle = ({ picture }, scale) => ({
+    scale,
+    x: Math.round((doc.width - picture.width * scale) / 2),
+    y: Math.round((doc.height - picture.height * scale) / 2),
+  });
+  const ratios = ({ picture }) => [doc.width / picture.width, doc.height / picture.height];
+
+  function reorder(by, message) {
+    const at = layers.indexOf(current());
+    const list = layers.filter(layer => layer.id !== active);
+    list.splice(at + by, 0, current());
+    return { layers: list, message };
+  }
 
   const edits = {
     crop() {
-      const { x, y, w, h } = frame;
-      if (w === picture.width && h === picture.height) return 'Drag the red corners first';
-      return { picture: cut(frame), mask: null, message: `Cropped to ${w} × ${h}` };
+      if (frame.w === doc.width && frame.h === doc.height) return 'Drag the red corners first';
+      return { ...cropTo(frame), message: `Cropped to ${frame.w} × ${frame.h}` };
     },
     trim() {
-      const box = pixels.content(picture);
+      const box = pixels.content(flatPixels());
       if (!box) return 'The image is empty';
-      if (box.w === picture.width && box.h === picture.height) return 'There are no empty edges';
-      return { picture: cut(box), mask: null, message: 'Empty edges cut' };
+      if (box.w === doc.width && box.h === doc.height) return 'There are no empty edges';
+      return { ...cropTo(box), message: 'Empty edges cut' };
     },
     erase() {
       if (!mask) return 'Select a part first';
-      return { picture: pixels.erase(picture, mask), mask: null, message: 'Part deleted' };
+      return { ...paint(pixels.erase(current().picture, mask)), message: 'Part deleted' };
     },
     keep() {
       if (!mask) return 'Select a part first';
-      return { picture: pixels.erase(picture, pixels.swap(mask)), mask: null, message: 'Kept the part. All the rest is deleted' };
+      return { ...paint(pixels.erase(current().picture, pixels.swap(mask))), message: 'Kept the part. All the rest is deleted' };
     },
     swap() {
       if (!mask) return 'Select a part first';
       return { mask: some(pixels.swap(mask)), message: 'Selection swapped' };
     },
-    all: () => ({ mask: new Uint8ClampedArray(picture.width * picture.height).fill(255), message: 'All selected' }),
+    all: () => ({ mask: new Uint8ClampedArray(current().picture.width * current().picture.height).fill(255), message: 'All selected' }),
     none: () => (mask ? { mask: null, message: 'Nothing is selected' } : 'Nothing is selected'),
     async find() {
       const found = await subjectMask();
@@ -366,32 +569,57 @@
     },
     async subject() {
       const found = await subjectMask();
-      return { picture: pixels.erase(picture, pixels.swap(found)), mask: null, message: `Only the subject is left. ${FIX}` };
+      return { ...paint(pixels.erase(current().picture, pixels.swap(found))), message: `Only the subject is left. ${FIX}` };
     },
     async background() {
+      const { picture, color } = current();
+      if (color) return ONE_COLOR;
       const plain = pixels.plainBackground(picture);
       if (plain && plain.clear) return 'The background is already clear';
-      // If almost all of the picture is one plain area, the colour is not only the background.
+      // If almost all of the picture is one plain area, the color is not only the background.
       if (plain && pixels.share(picture, plain.mask) < 0.995) {
-        return { picture: pixels.eraseBackground(picture, plain), mask: null, message: 'Background removed' };
+        return { ...paint(pixels.eraseBackground(picture, plain)), message: 'Background removed' };
       }
       const found = await subjectMask();
-      return { picture: pixels.erase(picture, pixels.swap(found)), mask: null, message: `Background removed. ${FIX}` };
+      return { ...paint(pixels.erase(picture, pixels.swap(found))), message: `Background removed. ${FIX}` };
+    },
+
+    center: () => ({ layers: change(middle(current(), current().scale)), message: 'Layer centered' }),
+    fit: () => ({ layers: change(middle(current(), Math.min(...ratios(current())))), message: 'The layer fits inside the image' }),
+    fill: () => ({ layers: change(middle(current(), Math.max(...ratios(current())))), message: 'The layer fills the image' }),
+    smaller: () => ({ layers: change(resize(current(), current().scale / 1.1)), message: 'Smaller' }),
+    larger: () => ({ layers: change(resize(current(), current().scale * 1.1)), message: 'Larger' }),
+
+    up: () => reorder(1, 'Layer moved up'),
+    down: () => reorder(-1, 'Layer moved down'),
+    removeLayer() {
+      const at = layers.indexOf(current());
+      const list = layers.filter(layer => layer.id !== active);
+      return { layers: list, active: list[Math.max(0, at - 1)].id, mask: null, message: `${current().name} deleted` };
+    },
+    // Below the chosen layer, because a color on top hides all of the image.
+    addColor() {
+      if (layers.length >= MAX_LAYERS) return FULL;
+      const color = $('color').value;
+      const layer = newLayer({ name: 'Color', color, picture: solid(color, doc.width, doc.height) });
+      const list = [...layers];
+      list.splice(layers.indexOf(current()), 0, layer);
+      return { layers: list, active: layer.id, mask: null, message: 'Color added behind the layer. You see it where that layer is clear' };
     },
   };
 
-  const cut = ({ x, y, w, h }) => shown.getContext('2d').getImageData(x, y, w, h);
   const some = list => (list && list.some(value => value > 127) ? list : null);
 
   async function edit(name) {
     if (busy || drag) return;
-    if (!picture) return say('Choose an image first');
+    if (!doc) return say('Choose an image first');
+    if (current().hidden && PIXEL_EDITS.includes(name)) return say(HIDDEN);
     busy = true;
     try {
       const result = await edits[name]();
       if (typeof result === 'string') return say(result);
       const { message, ...state } = result;
-      if (name === 'find' && tool === 'crop') tool = 'draw';
+      if (name === 'find' && !SELECT_TOOLS.includes(tool)) tool = 'draw';
       apply(state);
       say(message);
     } catch (error) {
@@ -403,8 +631,26 @@
 
   document.querySelectorAll('[data-edit]').forEach(button => button.addEventListener('click', () => edit(button.dataset.edit)));
 
+  // A change of the color changes the chosen layer, if that is a color. One use of the color window is one step to undo.
+  let beforeColor = null;
+  $('color').addEventListener('input', () => {
+    if (!doc || busy || drag || !current().color) return;
+    beforeColor = beforeColor || snapshot();
+    const color = $('color').value;
+    const picture = pixels.recolor(current().picture, rgb(color));
+    show({ ...snapshot(), layers: change({ color, picture }) });
+  });
+  $('color').addEventListener('change', () => {
+    if (!beforeColor) return;
+    remember(beforeColor);
+    beforeColor = null;
+    refresh();
+    say('Color changed');
+  });
+
   const TOOL_HELP = {
     crop: 'Drag the red corners, then press Crop to frame',
+    move: 'Drag the layer to move it. Drag a corner to change its size',
     box: 'Drag a box over the part',
     draw: 'Draw a line around the part',
     colour: 'Press a color in the image',
@@ -415,7 +661,7 @@
     tool = button.dataset.tool;
     pointer = null;
     refresh();
-    say(picture ? TOOL_HELP[tool] : 'Choose an image first');
+    say(doc ? TOOL_HELP[tool] : 'Choose an image first');
   }));
   document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => {
     mode = button.dataset.mode;
@@ -442,7 +688,7 @@
   }
 
   $('square').addEventListener('click', () => {
-    if (!picture) return say('Choose an image first');
+    if (!doc) return say('Choose an image first');
     const side = Math.min(frame.w, frame.h);
     frame = { x: frame.x + Math.floor((frame.w - side) / 2), y: frame.y + Math.floor((frame.h - side) / 2), w: side, h: side };
     refresh();
@@ -452,7 +698,8 @@
   // ---------- Press and drag on the picture ----------
 
   const pointers = new Map(); // the fingers on the stage
-  // One finger: { path } for a selection, { grab, from, frame } for the crop frame, { canvas, at, changed } for the eraser
+  // One finger: { path } for a selection, { grab, from, frame } for the crop frame, { canvas, at, changed } for the eraser,
+  // { layer, corner, from, place } to move a layer
   let drag = null;
   let pinch = null; // two fingers
 
@@ -460,16 +707,16 @@
     const box = stage.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
-  const toPixels = ({ x, y }) => ({ x: (x - view.x) / view.scale, y: (y - view.y) / view.scale }); // can be outside the picture
+  const toPixels = ({ x, y }) => ({ x: (x - view.x) / view.scale, y: (y - view.y) / view.scale }); // can be outside the image
   const toPicture = ({ x, y }) => ({
-    x: clamp((x - view.x) / view.scale, 0, picture.width),
-    y: clamp((y - view.y) / view.scale, 0, picture.height),
+    x: clamp((x - view.x) / view.scale, 0, doc.width),
+    y: clamp((y - view.y) / view.scale, 0, doc.height),
   });
 
   // Whole pixels, and at least one
   function boxOf(a, b) {
-    const x = Math.min(Math.floor(Math.min(a.x, b.x)), picture.width - 1);
-    const y = Math.min(Math.floor(Math.min(a.y, b.y)), picture.height - 1);
+    const x = Math.min(Math.floor(Math.min(a.x, b.x)), doc.width - 1);
+    const y = Math.min(Math.floor(Math.min(a.y, b.y)), doc.height - 1);
     return { x, y, w: Math.max(1, Math.ceil(Math.max(a.x, b.x)) - x), h: Math.max(1, Math.ceil(Math.max(a.y, b.y)) - y) };
   }
 
@@ -500,8 +747,8 @@
       }
       return [start, side ? clamp(length + by, 1, whole - start) : length];
     };
-    const [x, w] = move(grab.x, old.x, old.w, dx, picture.width);
-    const [y, h] = move(grab.y, old.y, old.h, dy, picture.height);
+    const [x, w] = move(grab.x, old.x, old.w, dx, doc.width);
+    const [y, h] = move(grab.y, old.y, old.h, dy, doc.height);
     frame = { x, y, w, h };
   }
 
@@ -514,13 +761,15 @@
   // Erases from the last point to this one. The picture itself changes when the finger goes up.
   function eraseTo(to) {
     const context = drag.canvas.getContext('2d');
+    const { picture, x: left, y: top, scale } = current();
     context.globalCompositeOperation = 'destination-out';
+    context.setTransform(1 / scale, 0, 0, 1 / scale, -left / scale, -top / scale); // the eraser is in pixels of the image
     const from = drag.at || to;
     const { size, round } = eraserAt(to);
     const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / (round ? Math.max(1, size / 12) : 1)) || 1;
     for (let i = drag.at ? 1 : 0; i <= steps; i++) {
       const { x, y } = eraserAt({ x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps });
-      if (x + size <= 0 || y + size <= 0 || x >= picture.width || y >= picture.height) continue;
+      if (x + size <= left || y + size <= top || x >= left + picture.width * scale || y >= top + picture.height * scale) continue;
       drag.changed = true;
       if (round) {
         context.beginPath();
@@ -529,6 +778,36 @@
       } else context.fillRect(x, y, size, size);
     }
     drag.at = to;
+  }
+
+  // Which corner of the layer is near the press: { x: 0 or 1, y: 0 or 1 }, or null
+  function cornerAt(at) {
+    const [x, y, w, h] = stageBox(current());
+    const near = (value, low, high) => (Math.abs(value - low) < Math.abs(value - high) ? 0 : 1);
+    const corner = { x: near(at.x, x, x + w), y: near(at.y, y, y + h) };
+    const reach = clamp(Math.min(w, h) / 3, 12, GRIP); // on a small layer, leave room to move it
+    return Math.hypot(at.x - x - corner.x * w, at.y - y - corner.y * h) <= reach ? corner : null;
+  }
+
+  function moveLayer(at) {
+    const { layer, corner, from } = drag;
+    const dx = (at.x - from.x) / view.scale;
+    const dy = (at.y - from.y) / view.scale;
+    if (!corner) {
+      drag.place = { x: Math.round(layer.x + dx), y: Math.round(layer.y + dy), scale: layer.scale };
+      return;
+    }
+    // The other corner stays in place, and the shape stays the same.
+    const w = layer.picture.width * layer.scale * (corner.x ? 1 : -1);
+    const h = layer.picture.height * layer.scale * (corner.y ? 1 : -1);
+    const grown = Math.max(0, ((w + dx) * w + (h + dy) * h) / (w * w + h * h));
+    const { scale } = resize(layer, layer.scale * grown);
+    const move = side => side * (layer.scale - scale);
+    drag.place = {
+      scale,
+      x: Math.round(layer.x + (corner.x ? 0 : move(layer.picture.width))),
+      y: Math.round(layer.y + (corner.y ? 0 : move(layer.picture.height))),
+    };
   }
 
   function startPinch() {
@@ -540,7 +819,8 @@
   }
 
   stage.addEventListener('pointerdown', event => {
-    if (!picture || busy || pointers.size > 1 || (event.pointerType === 'mouse' && event.button)) return;
+    if (!doc || busy || pointers.size > 1 || (event.pointerType === 'mouse' && event.button)) return;
+    if (current().hidden && tool !== 'crop') return say(HIDDEN);
     const at = pointAt(event);
     pointers.set(event.pointerId, at);
     stage.setPointerCapture(event.pointerId);
@@ -548,10 +828,11 @@
     else if (tool === 'crop') {
       const grab = grabAt(at);
       if (grab) drag = { grab, from: at, frame };
-    } else if (tool === 'eraser') {
+    } else if (tool === 'move') drag = { layer: current(), corner: cornerAt(at), from: at, place: null };
+    else if (tool === 'eraser') {
       clearTimeout(sizeTimer);
       pointer = at;
-      drag = { canvas: canvasOf(picture), at: null, changed: false };
+      drag = { canvas: canvasOf(current().picture), at: null, changed: false };
       eraseTo(toPixels(at));
     } else drag = { path: [toPicture(at)], from: at };
     draw();
@@ -560,7 +841,7 @@
   stage.addEventListener('pointermove', event => {
     const at = pointAt(event);
     if (!pointers.has(event.pointerId)) {
-      if (tool !== 'eraser' || !picture || event.pointerType === 'touch') return;
+      if (tool !== 'eraser' || !doc || event.pointerType === 'touch') return;
       clearTimeout(sizeTimer);
       pointer = at; // a mouse shows the eraser before the press
       return draw();
@@ -579,6 +860,9 @@
     } else if (drag && drag.canvas) {
       pointer = at;
       eraseTo(toPixels(at));
+    } else if (drag && drag.layer) {
+      moveLayer(at);
+      $('layer-size').textContent = `${Math.round(drag.place.scale * 100)}%`;
     } else if (drag) {
       dragFrame(at);
       $('message').textContent = `${frame.w} × ${frame.h}`;
@@ -587,12 +871,15 @@
   });
 
   function select(path, moved) {
+    const { picture, x: left, y: top, scale } = current();
     const { width, height } = picture;
     if (tool !== 'colour' && !moved) return say(TOOL_HELP[tool]);
     if (tool === 'colour' && moved) return say('Press one point, and do not drag');
     let found;
     if (tool === 'colour') {
-      const { x, y } = boxOf(path[0], path[0]);
+      const x = Math.floor((path[0].x - left) / scale);
+      const y = Math.floor((path[0].y - top) / scale);
+      if (x < 0 || y < 0 || x >= width || y >= height) return say('The chosen layer is not there. Press on the layer');
       const start = y * width + x;
       found = pixels.flood(picture, [start], [pixels.colourAt(picture.data, start)], Number($('range').value));
     } else {
@@ -600,6 +887,7 @@
       canvas.width = width;
       canvas.height = height;
       const context = canvas.getContext('2d');
+      context.setTransform(1 / scale, 0, 0, 1 / scale, -left / scale, -top / scale); // the path is in pixels of the image
       context.beginPath();
       if (tool === 'box') {
         const { x, y, w, h } = boxOf(path[0], path[path.length - 1]);
@@ -625,8 +913,11 @@
     drag = null;
     if (event.pointerType !== 'mouse') pointer = null;
     if (done && done.changed && event.type === 'pointerup') {
-      apply({ picture: done.canvas.getContext('2d').getImageData(0, 0, picture.width, picture.height) });
+      apply({ layers: change({ picture: done.canvas.getContext('2d').getImageData(0, 0, done.canvas.width, done.canvas.height) }) });
       say('Erased');
+    } else if (done && done.place && event.type === 'pointerup') {
+      apply({ layers: change(done.place) });
+      say(done.corner ? 'Layer size changed' : 'Layer moved');
     } else if (done && done.path && event.type === 'pointerup') select(done.path, done.moved);
     else if (done && done.frame && event.type === 'pointerup' && frame !== done.frame) say(`${frame.w} × ${frame.h}. Press Crop to frame`);
     refresh();
@@ -640,18 +931,22 @@
   });
 
   stage.addEventListener('wheel', event => {
-    if (!picture || !event.ctrlKey) return; // a pinch on a trackpad. Without ctrlKey, the wheel scrolls the page.
+    if (!doc || !event.ctrlKey) return; // a pinch on a trackpad. Without ctrlKey, the wheel scrolls the page.
     event.preventDefault();
     const { x, y } = pointAt(event);
     zoomAt(Math.exp(-event.deltaY / 100), x, y);
   }, { passive: false });
 
-  // The arrow keys move the crop frame. With Shift, they change its size.
+  // The arrow keys move the crop frame, or the layer. With Shift, they change the size of the frame.
   stage.addEventListener('keydown', event => {
     const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
-    if (!by || !picture || tool !== 'crop' || drag || busy) return;
+    if (!by || !doc || !['crop', 'move'].includes(tool) || drag || busy) return;
     event.preventDefault();
-    const size = Math.max(1, Math.round(Math.max(picture.width, picture.height) / 100));
+    if (tool === 'move') {
+      apply({ layers: change({ x: current().x + by[0], y: current().y + by[1] }) });
+      return say('Layer moved');
+    }
+    const size = Math.max(1, Math.round(Math.max(doc.width, doc.height) / 100));
     const side = event.shiftKey ? 1 : 0;
     drag = { grab: { x: by[0] ? side : 0, y: by[1] ? side : 0 }, from: { x: 0, y: 0 }, frame };
     dragFrame({ x: by[0] * size * view.scale, y: by[1] * size * view.scale });
@@ -662,10 +957,12 @@
 
   // ---------- Open ----------
 
-  // Puts a picture in the editor. source: { file } or { links }, or a promise for that
+  // Puts an image in the editor, as a new image or as a new layer. source: { file } or { links }, or a promise for that
   async function open(name, source, key = '') {
     if (busy) return;
-    if (picture && unsaved() && !confirm('Your last edits are not saved. Open another image and lose them?')) return;
+    const asLayer = Boolean(doc) && openAs === 'layer';
+    if (asLayer && layers.length >= MAX_LAYERS) return say(FULL);
+    if (!asLayer && unsaved() && !confirm('Your last edits are not saved. Open another image and lose them?')) return;
     const turn = {};
     opening = turn;
     say(`Opening ${name}`);
@@ -683,15 +980,25 @@
     if (busy) return say('The editor was busy. Choose the image again');
     const canvas = shrink(image, WORK_SIZE);
     const next = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-    undo = [];
-    redo = [];
-    picture = null; // a new picture gets a new frame and a new view
-    show({ picture: next, mask: null });
-    kept = picture;
-    $('title').textContent = name;
-    $('filename').value = name.replace(/\.\w{2,4}$/, '').replace(/[^\p{L}\p{N} _().,'!&+-]+/gu, '').trim() || 'image';
-    if (key || !targetChosen) $('target').value = key; // a new image must not go to the key of the last image by accident
-    if (key) targetChosen = false;
+    if (asLayer) {
+      if (drag) return say('Choose the image again');
+      const layer = newLayer({ name, picture: next });
+      const size = Math.min(1, ...ratios(layer));
+      tool = 'move';
+      openAs = 'new';
+      apply({ layers: [...layers, { ...layer, ...middle(layer, size) }], active: layer.id, mask: null });
+    } else {
+      const layer = newLayer({ name, picture: next });
+      undo = [];
+      redo = [];
+      doc = null; // a new image gets a new frame and a new view
+      show({ doc: { width: next.width, height: next.height }, layers: [layer], active: layer.id, mask: null });
+      kept = layers;
+      $('title').textContent = name;
+      $('filename').value = name.replace(/\.\w{2,4}$/, '').replace(/[^\p{L}\p{N} _().,'!&+-]+/gu, '').trim() || 'image';
+      if (key || !targetChosen) $('target').value = key; // a new image must not go to the key of the last image by accident
+      if (key) targetChosen = false;
+    }
     refresh();
     if (!matchMedia('(min-width: 700px) and (max-width: 899px)').matches) { // there, the list is beside the tools
       $('pictures-panel').open = false; // make room for the tools
@@ -807,8 +1114,8 @@
   // Gives false, with a message, if there is nothing to save.
   function ready() {
     if (busy) return false;
-    if (!picture) say('Choose an image first');
-    else if (!pixels.content(picture)) say('The image is empty. Press Undo');
+    if (!doc) say('Choose an image first');
+    else if (!pixels.content(flatPixels())) say('The image is empty. Press Undo');
     else return true;
     return false;
   }
@@ -822,11 +1129,11 @@
       return say('Choose a key on the soundboard first');
     }
     busy = true;
-    const made = picture;
+    const made = layers;
     $('connect').hidden = true;
     say(`Saving to ${key.label}`);
     try {
-      const local = { blob: await toBlob(shrink(shown, SIZE)), time: newTime(key.site, key.local), saved: false };
+      const local = { blob: await toBlob(shrink(flatten(), SIZE)), time: newTime(key.site, key.local), saved: false };
       // First on this device, so that the picture is not lost if GitHub does not answer.
       const onDevice = await keep(name, local);
       key.local = local;
@@ -856,15 +1163,15 @@
     const base = $('filename').value.trim().replace(/[/\\:*?"<>|]+/g, '-') || 'image';
     const name = `${base}.${$('type').value}`;
     const canvas = document.createElement('canvas');
-    canvas.width = picture.width;
-    canvas.height = picture.height;
+    canvas.width = doc.width;
+    canvas.height = doc.height;
     const context = canvas.getContext('2d');
     if ($('type').value === 'jpg') { // a JPG cannot be clear
       context.fillStyle = '#fff';
       context.fillRect(0, 0, canvas.width, canvas.height);
     }
-    context.drawImage(shown, 0, 0);
-    const made = picture;
+    context.drawImage(flatten(), 0, 0);
+    const made = layers;
     const blob = await new Promise(resolve => { canvas.toBlob(resolve, $('type').value === 'jpg' ? 'image/jpeg' : 'image/png', 0.92); });
     if (!blob) return say('The browser did not make the image. Try again');
     const link = document.createElement('a');
@@ -890,7 +1197,7 @@
     showKeys();
     const [, name] = location.hash.match(/^#key=(.+)$/) || []; // "Edit this image" on the soundboard links here
     const wanted = name && decodeURIComponent(name);
-    if (keys.has(wanted) && sourceOf(keys.get(wanted)) && !picture) openKey(wanted);
+    if (keys.has(wanted) && sourceOf(keys.get(wanted)) && !doc) openKey(wanted);
     else refresh();
   }).catch(() => say('The list of keys did not load. You can still open an image from this device'));
 })();

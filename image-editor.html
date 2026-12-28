@@ -1,6 +1,6 @@
 ---
 # Add 1 for each change to the image editor. The page shows this number, and browsers then load the new files.
-version: 3
+version: 4
 ---
 <!doctype html>
 <html lang="en">
@@ -44,8 +44,12 @@ version: 3
   <main class="panel desk">
     <div class="load">
       <details id="pictures-panel" open>
-        <summary class="key small">Choose an image</summary>
+        <summary class="key small" id="pictures-for">Choose an image</summary>
         <div class="sounds-box">
+          <div class="two" id="open-as" role="group" aria-label="What to do with the image">
+            <button class="key small" type="button" data-open-as="new">New image</button>
+            <button class="key small" type="button" data-open-as="layer">Add as layer</button>
+          </div>
           <label class="key small">Open from this device
             <input id="file" type="file" accept="image/*" class="visually-hidden">
           </label>
@@ -76,8 +80,9 @@ version: 3
 
       <section class="track" aria-labelledby="tools-title">
         <h2 id="tools-title">Tools</h2>
-        <div class="five" role="group" aria-label="Tool">
+        <div class="three" role="group" aria-label="Tool">
           <button class="key small" type="button" data-tool="crop">Crop</button>
+          <button class="key small" type="button" data-tool="move">Move</button>
           <button class="key small" type="button" data-tool="box">Box</button>
           <button class="key small" type="button" data-tool="draw">Draw</button>
           <button class="key small" type="button" data-tool="colour">Color</button>
@@ -88,6 +93,19 @@ version: 3
           <button class="key small dark" type="button" data-edit="crop">Crop to frame</button>
           <button class="key small dark" type="button" id="square">Square frame</button>
           <button class="key small dark" type="button" data-edit="trim">Cut empty edges</button>
+        </div>
+
+        <div class="track" id="move-tools">
+          <div class="edits">
+            <button class="key small dark" type="button" data-edit="center">Center</button>
+            <button class="key small dark" type="button" data-edit="fit">Fit inside</button>
+            <button class="key small dark" type="button" data-edit="fill">Fill all</button>
+          </div>
+          <div class="mark">
+            <button class="key small" type="button" data-edit="smaller" aria-label="Smaller layer">−</button>
+            <div><span>Layer size</span><output id="layer-size"></output></div>
+            <button class="key small" type="button" data-edit="larger" aria-label="Larger layer">+</button>
+          </div>
         </div>
 
         <div class="track" id="eraser-tools">
@@ -121,6 +139,23 @@ version: 3
             <button class="key small dark" type="button" data-edit="all">Select all</button>
             <button class="key small dark" type="button" data-edit="none">Select none</button>
           </div>
+        </div>
+      </section>
+
+      <section class="track" id="layer-tools" aria-labelledby="layers-title">
+        <h2 id="layers-title">Layers</h2>
+        <ul id="layers"></ul>
+        <div class="edits">
+          <button class="key small dark" type="button" data-edit="up">Move up</button>
+          <button class="key small dark" type="button" data-edit="down">Move down</button>
+          <button class="key small dark" type="button" data-edit="removeLayer">Delete layer</button>
+        </div>
+        <div class="add-layer">
+          <label class="field">Color
+            <input id="color" type="color" value="#2456d6">
+          </label>
+          <button class="key small" type="button" data-edit="addColor">Add color</button>
+          <button class="key small" type="button" id="add-image">Add image</button>
         </div>
       </section>
 

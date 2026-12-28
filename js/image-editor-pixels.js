@@ -10,6 +10,17 @@ window.imagePixels = (function () {
     return out;
   }
 
+  // Gives all pixels a new color. What is clear stays clear.
+  function recolor(picture, [r, g, b]) {
+    const out = copy(picture);
+    for (let i = 0; i < out.data.length; i += 4) {
+      out.data[i] = r;
+      out.data[i + 1] = g;
+      out.data[i + 2] = b;
+    }
+    return out;
+  }
+
   const swap = mask => mask.map(value => 255 - value);
 
   // mode: 'new', 'add' or 'remove'
@@ -135,5 +146,5 @@ window.imagePixels = (function () {
     return all ? inside / all : 0;
   }
 
-  return { erase, swap, combine, bounds, content, flood, colourAt, plainBackground, eraseBackground, share };
+  return { erase, recolor, swap, combine, bounds, content, flood, colourAt, plainBackground, eraseBackground, share };
 })();
