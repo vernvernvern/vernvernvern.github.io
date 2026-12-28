@@ -600,7 +600,7 @@
     if (key || !targetChosen) $('target').value = key; // a new image must not go to the key of the last image by accident
     if (key) targetChosen = false;
     refresh();
-    if (matchMedia('(max-width: 699px)').matches) {
+    if (!matchMedia('(min-width: 700px) and (max-width: 899px)').matches) { // there, the list is beside the tools
       $('pictures-panel').open = false; // make room for the tools
       scrollTo(0, 0);
     }

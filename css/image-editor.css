@@ -105,3 +105,54 @@
     scroll-margin-top: 60vh;
   }
 }
+
+/* On a wide window, the image fills the left side and all the controls are on the right */
+@media (min-width: 900px) {
+  body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 370px;
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    column-gap: 28px;
+    max-width: 1600px;
+  }
+
+  header,
+  noscript {
+    grid-column: 1 / -1;
+  }
+
+  .screen {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 160px); /* the room below the header */
+    min-height: 380px;
+  }
+
+  #stage {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  #message {
+    min-height: 1.15em;
+  }
+
+  .desk {
+    display: flex;
+    align-items: stretch;
+    gap: 18px;
+  }
+
+  .tools {
+    order: 0;
+  }
+
+  .edits {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .key {
+    scroll-margin-top: 20px;
+  }
+}
