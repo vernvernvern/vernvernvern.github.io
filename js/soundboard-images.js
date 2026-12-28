@@ -1,10 +1,7 @@
-// Edit images: change the picture on a key.
-// A new picture is first kept in this browser. "Save to site" then puts it in img/custom/ on GitHub, for all devices.
-// The file name is <sound file>.<time>.<type>, so the page knows the key, and which picture is newer.
+// Edit images: change the picture on a key. js/soundboard-pictures.js reads, keeps and saves the pictures.
 (function () {
-  const { GithubError, readKey, contents, upload, commit } = window.soundboardGithub;
-  const FOLDER = 'img/custom';
-  const SIZE = 480; // px, the longest side of a saved picture
+  const { GithubError, readKey } = window.soundboardGithub;
+  const { SIZE, ImageError, readList, urlOf, saveToSite, keep, readKept, newTime, shrink, toBlob, transferSource, clipboardSource, openSource } = window.soundboardPictures;
   const GIF_BYTES = 3e6; // a larger GIF becomes a still picture
   const PUBLISH_TIME = 24 * 60 * 60 * 1000; // after this, a saved picture must be on the site
   const $ = id => document.getElementById(id);
@@ -18,7 +15,7 @@
   // ---------- Keys ----------
 
   const keys = new Map(); // sound file name -> what the key shows
-  const sitePictures = new Map(); // sound file name -> the picture on the site: { time, path }
+  const sitePictures = readList(board.dataset.images); // sound file name -> the picture on the site: { time, path }
 
   function register(element) {
     const name = element.dataset.sound.split('/').pop();
@@ -34,15 +31,10 @@
     if (key.site) draw(key);
   }
 
-  function readName(path) {
-    const [, name, time] = path.match(/([^/]+)\.(\d+)\.\w+$/) || [];
-    return { name, time: Number(time), path };
-  }
-
   function draw(key) {
     if (key.url) URL.revokeObjectURL(key.url);
     key.url = key.local && key.local.blob ? URL.createObjectURL(key.local.blob) : '';
-    const source = key.local ? key.url : key.site && encodeURI(key.site.path.replace(/^\//, ''));
+    const source = key.local ? key.url : key.site && urlOf(key.site);
     let art = key.art;
     if (source) {
       art = new Image();
@@ -56,51 +48,22 @@
 
   // ---------- This browser ----------
 
-  let opened = null;
-  function store(mode, use) {
-    opened = opened || new Promise((resolve, reject) => {
-      const request = indexedDB.open('soundboard-images', 1);
-      request.onupgradeneeded = () => request.result.createObjectStore('images');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    return opened.then(database => new Promise((resolve, reject) => {
-      const transaction = database.transaction('images', mode);
-      const result = use(transaction.objectStore('images'));
-      transaction.oncomplete = () => resolve(result);
-      transaction.onabort = () => reject(transaction.error);
-    }));
-  }
-
   // Returns false if the browser cannot keep the picture, for example in private browsing.
   async function setLocal(name, local) {
     const key = keys.get(name);
     key.local = local;
     draw(key);
-    try {
-      await store('readwrite', images => (local ? images.put(local, name) : images.delete(name)));
-      return true;
-    } catch {
-      return false;
-    }
+    return keep(name, local);
   }
 
   async function loadLocal() {
-    const found = new Map();
-    await store('readonly', images => {
-      images.openCursor().onsuccess = event => {
-        const cursor = event.target.result;
-        if (!cursor) return;
-        found.set(cursor.key, cursor.value);
-        cursor.continue();
-      };
-    });
+    const found = await readKept();
     found.forEach((local, name) => {
       const key = keys.get(name);
       if (!key || key.local) return;
       const published = key.site ? key.site.time >= local.time : local.saved && !local.blob;
       if (published || (local.saved && Date.now() - local.time > PUBLISH_TIME)) {
-        store('readwrite', images => images.delete(name)).catch(() => {});
+        keep(name, null);
       } else {
         key.local = local;
         draw(key);
@@ -110,129 +73,11 @@
 
   // ---------- Read a picture ----------
 
-  class ImageError extends Error {}
-
-  function loadImage(url) {
-    return new Promise((resolve, reject) => {
-      const image = new Image();
-      const timer = setTimeout(() => { image.src = ''; reject(new Error('Too slow')); }, 15000);
-      image.crossOrigin = 'anonymous'; // without this, a picture from another site cannot be copied
-      image.onload = () => { clearTimeout(timer); resolve(image); };
-      image.onerror = () => { clearTimeout(timer); reject(new Error('Not loaded')); };
-      image.src = url;
-    });
-  }
-
-  async function shrink(url) {
-    const image = await loadImage(url);
-    const width = image.naturalWidth || SIZE; // some SVG pictures have no size
-    const height = image.naturalHeight || SIZE;
-    const scale = Math.min(1, SIZE / Math.max(width, height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
-    const context = canvas.getContext('2d');
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const make = type => new Promise(resolve => { canvas.toBlob(resolve, type, 0.85); });
-    let blob = await make('image/webp');
-    if (blob && blob.type !== 'image/webp') { // Safari cannot make WebP, and makes PNG
-      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-      let solid = true;
-      for (let i = 3; i < data.length && solid; i += 4) solid = data[i] === 255;
-      if (solid) blob = await make('image/jpeg');
-    }
-    if (!blob) throw new Error('Not made');
-    return blob;
-  }
-
-  async function fromFile(file) {
-    if (file.type === 'image/gif' && file.size <= GIF_BYTES) {
-      const url = URL.createObjectURL(file);
-      try {
-        await loadImage(url); // makes sure that it is a picture
-      } catch {
-        throw new ImageError('This file is not an image that the browser can open');
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-      return new Blob([file], { type: file.type }); // keeps the movement
-    }
-    const url = URL.createObjectURL(file);
-    try {
-      return await shrink(url);
-    } catch {
-      throw new ImageError('This file is not an image that the browser can open');
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }
-
-  // A picture from a web page can come as a link and not as a file.
-  function findLinks(html, text) {
-    const links = [];
-    const page = new DOMParser().parseFromString(html || '', 'text/html');
-    const add = link => { if (/^(https:\/\/|data:image\/)/i.test(link || '') && !links.includes(link)) links.push(link); };
-    const addPage = link => {
-      try {
-        add(new URL(link).searchParams.get('imgurl')); // Google Images puts the full picture in its link
-      } catch {} // not a link
-    };
-    page.querySelectorAll('a[href]').forEach(a => addPage(a.getAttribute('href')));
-    page.querySelectorAll('img[src]').forEach(img => add(img.getAttribute('src')));
-    (text || '').split(/\s+/).forEach(link => { addPage(link); add(link); });
-    return links.slice(0, 4);
-  }
-
-  async function fromLinks(links) {
-    if (!links.length) throw new ImageError('No image found. Copy the image itself, then paste it');
-    for (const link of links) {
-      try {
-        return await shrink(link);
-      } catch {} // try the next link
-    }
-    throw new ImageError('That site does not let this page copy the image. Save the image, then choose the file');
-  }
-
-  // For a drop or a paste. The browser empties the data after the event, so read all of it first.
-  function fromTransfer(data) {
-    const file = [...data.files].find(f => f.type.startsWith('image/'));
-    if (file) return fromFile(file);
-    if (data.files.length) return Promise.reject(new ImageError('This file is not an image'));
-    return fromLinks(findLinks(data.getData('text/html'), data.getData('text/uri-list') || data.getData('text/plain')));
-  }
-
-  async function fromClipboard() {
-    let items;
-    try {
-      items = await navigator.clipboard.read();
-    } catch {
-      throw new ImageError('The browser did not allow the paste. Try again, or choose a file');
-    }
-    const read = async type => {
-      const item = items.find(i => i.types.includes(type));
-      return item ? (await item.getType(type)).text() : '';
-    };
-    for (const item of items) {
-      const type = item.types.find(t => t.startsWith('image/'));
-      if (type) return fromFile(await item.getType(type));
-    }
-    return fromLinks(findLinks(await read('text/html'), await read('text/uri-list') || await read('text/plain')));
-  }
-
-  // ---------- GitHub ----------
-
-  // Adds the new picture and removes the old one.
-  function save(name, { blob, time }) {
-    return commit(`${blob ? 'Change' : 'Reset'} the image for ${name} with the soundboard`, async head => {
-      const old = (await contents(FOLDER, head, [])).filter(file => readName(file.path).name === name);
-      const files = old.map(file => ({ path: file.path, sha: null }));
-      if (blob) {
-        const type = blob.type.split('/')[1].replace('jpeg', 'jpg');
-        files.push({ path: `${FOLDER}/${name}.${time}.${type}`, sha: await upload(blob) });
-      }
-      return files;
-    });
+  async function read(source) {
+    const image = await openSource(source); // also makes sure that a GIF is a picture
+    const { file } = source;
+    if (file && file.type === 'image/gif' && file.size <= GIF_BYTES) return new Blob([file], { type: file.type }); // keeps the movement
+    return toBlob(shrink(image, SIZE));
   }
 
   // ---------- The image window ----------
@@ -253,6 +98,9 @@
     preview.tabIndex = -1;
     $('image-preview').replaceChildren(preview);
     $('image-save').hidden = !key.local || key.local.saved;
+    const picture = preview.querySelector('img');
+    $('image-edit').hidden = !picture;
+    $('image-edit').href = `image-editor.html#key=${encodeURIComponent(editing)}`;
     $('image-reset').hidden = !(key.local ? key.local.blob : key.site);
     dialog.querySelectorAll('button:not(#image-close), input').forEach(control => { control.disabled = busy; });
   }
@@ -286,29 +134,28 @@
     }
   }
 
-  const newTime = key => Math.max(Date.now(), (key.site ? key.site.time : 0) + 1, (key.local ? key.local.time : 0) + 1);
-
-  // reading: a promise for the picture
-  const change = reading => work('Reading the image', async name => {
-    const blob = await reading;
-    const kept = await setLocal(name, { blob, time: newTime(keys.get(name)), saved: false });
+  // source: where the picture is, or a promise for that
+  const change = source => work('Reading the image', async name => {
+    const blob = await read(await source);
+    const { site, local } = keys.get(name);
+    const kept = await setLocal(name, { blob, time: newTime(site, local), saved: false });
     say(kept ? 'Changed on this device. Press Save to site for all devices'
       : 'Changed until you close this page. Press Save to site to keep it');
   });
 
   $('image-file').addEventListener('change', event => {
     const [file] = event.target.files;
-    if (file) change(fromFile(file));
+    if (file) change({ file });
     event.target.value = ''; // so that the same file can be chosen again
   });
 
   $('image-paste').hidden = !(navigator.clipboard && navigator.clipboard.read);
-  $('image-paste').addEventListener('click', () => change(fromClipboard()));
+  $('image-paste').addEventListener('click', () => change(clipboardSource()));
 
   $('image-reset').addEventListener('click', () => work('Changing the image', async name => {
     const key = keys.get(name);
     const onSite = key.site || (key.local && key.local.saved);
-    await setLocal(name, onSite ? { blob: null, time: newTime(key), saved: false } : null);
+    await setLocal(name, onSite ? { blob: null, time: newTime(key.site, key.local), saved: false } : null);
     say(onSite ? 'Original image on this device. Press Save to site for all devices' : 'Original image');
     $('image-close').focus(); // this button is now hidden
   }));
@@ -321,7 +168,7 @@
     return work('Saving to the site', async name => {
       const { local } = keys.get(name);
       try {
-        await save(name, local);
+        await saveToSite(name, local, 'soundboard');
       } catch (error) {
         if (error.badKey) $('image-connect').hidden = false;
         throw error;
@@ -383,28 +230,22 @@
     mark(null);
     const name = dropName(event);
     if (!name) return;
-    const reading = fromTransfer(event.dataTransfer);
+    const source = transferSource(event.dataTransfer);
     open(name);
-    change(reading);
+    change(source);
   });
 
   document.addEventListener('paste', event => {
     const name = busy ? '' : dialog.open ? editing : nameAt(document.activeElement);
     if (!name) return;
     event.preventDefault();
-    const reading = fromTransfer(event.clipboardData);
+    const source = transferSource(event.clipboardData);
     open(name);
-    change(reading);
+    change(source);
   });
 
   // ---------- Start ----------
 
-  try {
-    JSON.parse(board.dataset.images).map(readName).forEach(({ name, time, path }) => {
-      const other = sitePictures.get(name);
-      if (!other || other.time < time) sitePictures.set(name, { time, path });
-    });
-  } catch {} // the list is only there after GitHub Pages makes the page
   board.querySelectorAll('[data-sound]').forEach(register);
   loadLocal().catch(() => {}); // no storage in this browser: show the site pictures
 

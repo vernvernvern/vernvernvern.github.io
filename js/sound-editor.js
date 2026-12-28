@@ -1104,12 +1104,12 @@
 
   $('filename').addEventListener('input', showTarget);
   $('type').addEventListener('change', showTarget);
-  // An iPhone does not ask before it leaves a page, so the link asks. The browser then does not have to ask again.
+  // An iPhone does not ask before it leaves a page, so the links ask. The browser then does not have to ask again.
   let leaving = false;
-  $('soundboard-link').addEventListener('click', event => {
+  document.querySelectorAll('.page-link').forEach(link => link.addEventListener('click', event => {
     if (unsaved() && !confirm('Your last edits are not saved. Leave the editor and lose them?')) event.preventDefault();
     else leaving = !(event.metaKey || event.ctrlKey || event.shiftKey); // these open a new tab
-  });
+  }));
   addEventListener('pageshow', () => { leaving = false; });
   addEventListener('beforeunload', event => { if (unsaved() && !leaving) event.preventDefault(); });
 

@@ -1,0 +1,107 @@
+/* Image editor. Loads after soundboard.css and sound-editor.css, which hold the look of all the parts. */
+
+#title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#stage {
+  display: block;
+  width: 100%;
+  height: clamp(200px, 38vh, 520px);
+  margin: 4px 0;
+  background: rgb(38 48 26 / 0.07);
+  cursor: crosshair;
+  touch-action: none; /* a finger draws here, and does not scroll the page */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#stage.empty {
+  cursor: default;
+  touch-action: auto;
+}
+
+#stage:focus-visible {
+  outline: 3px solid #2456d6;
+}
+
+.drop .screen {
+  outline: 5px solid #2456d6;
+  outline-offset: 5px;
+}
+
+.two,
+.three,
+.four {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 10px;
+}
+
+.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.four .key {
+  padding-inline: 4px;
+  font-size: 0.9375rem;
+}
+
+/* The chosen tool stays down and lit, like a key that plays */
+.key[aria-pressed="true"] {
+  --top: #2456d6;
+  --side: #11307f;
+  color: #fff;
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 var(--side);
+}
+
+#pictures button {
+  justify-content: flex-start;
+}
+
+#pictures img {
+  flex: none;
+  width: 44px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.on-key {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+#preview {
+  display: grid;
+  height: 110px;
+  pointer-events: none;
+}
+
+#connect {
+  text-decoration: none;
+}
+
+/* The image stays in view while you use the buttons below it */
+@media (min-height: 560px) {
+  .screen {
+    position: sticky;
+    top: max(5px, env(safe-area-inset-top));
+    z-index: 3;
+    box-shadow: 0 0 0 5px var(--ink), 0 0 0 14px var(--case), inset 0 4px 0 rgb(38 48 26 / 0.22);
+  }
+
+  .key {
+    scroll-margin-top: 60vh;
+  }
+}
