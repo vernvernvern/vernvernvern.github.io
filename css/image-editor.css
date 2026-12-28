@@ -36,8 +36,7 @@
 
 .two,
 .three,
-.four,
-.five {
+.four {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px 10px;
@@ -49,16 +48,6 @@
 
 .four {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.five {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  column-gap: 8px;
-}
-
-.five .key {
-  padding-inline: 2px;
-  font-size: 0.875rem;
 }
 
 .size {
@@ -97,6 +86,88 @@
   width: 44px;
   height: 40px;
   object-fit: contain;
+}
+
+/* The top layer is first */
+#layers {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#layers li {
+  display: flex;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  background: #fff;
+}
+
+#layers li.active {
+  background: #2456d6;
+  color: #fff;
+}
+
+#layers button {
+  min-height: 46px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 700 1rem/1.15 Rubik, system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#layers button:focus-visible {
+  outline: 4px solid #2456d6;
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+.layer-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 8px;
+  text-align: left;
+}
+
+.layer-name span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.layer-name canvas {
+  flex: none;
+  border-radius: 4px;
+  background: #cfd6c2;
+}
+
+.layer-hidden .layer-name {
+  opacity: 0.5;
+}
+
+#layers .layer-eye {
+  flex: none;
+  width: 64px;
+  font-size: 0.875rem;
+  text-decoration: underline;
+}
+
+.add-layer {
+  display: grid;
+  grid-template-columns: 64px 1fr 1fr;
+  gap: 14px 10px;
+  align-items: end;
+}
+
+.add-layer input {
+  padding: 4px;
+  cursor: pointer;
 }
 
 .on-key {
