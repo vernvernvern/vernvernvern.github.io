@@ -1,4 +1,5 @@
 (function () {
+  const { LABEL_LENGTH, makeLabel } = window.soundboardNames;
   const now = document.getElementById('now');
   const level = document.getElementById('level');
   const players = [];
@@ -307,16 +308,6 @@
   function labelKey(key, label) {
     key.querySelector('.label').textContent = label;
     key.classList.toggle('key-long', label.length > 20 || /\S{11}/.test(label)); // a long name or word gets small letters
-  }
-
-  const LABEL_LENGTH = 50;
-
-  // DuckQuack.mp3 -> Duck Quack
-  function makeLabel(name) {
-    const text = name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' ')
-      .replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2')
-      .replace(/\s+/g, ' ').trim();
-    return (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, LABEL_LENGTH).trim() || 'Sound';
   }
 
   let pictures = {}; // sound file name -> its picture in img/keys/

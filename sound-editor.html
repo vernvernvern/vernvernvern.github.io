@@ -1,6 +1,6 @@
 ---
 # Add 1 for each change to the editor. The page shows this number, and browsers then load the new files.
-version: 12
+version: 13
 ---
 <!doctype html>
 <html lang="en">
@@ -27,7 +27,8 @@ version: 12
     <div class="speaker" aria-hidden="true"></div>
     <div class="corner">
       <span id="version" aria-label="Version {{ page.version }}" role="note">v{{ page.version }}</span>
-      <a class="page-link" id="soundboard-link" href="./">Soundboard</a>
+      <a class="page-link" href="./">Soundboard</a>
+      <a class="page-link" href="image-editor.html">Image editor</a>
     </div>
   </header>
 
@@ -48,7 +49,7 @@ version: 12
           <label class="field">Find a sound
             <input id="search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false">
           </label>
-          <ul id="sounds"></ul>
+          <ul id="sounds" class="list"></ul>
           <label class="key small">Open from this device
             <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a" class="visually-hidden">
           </label>

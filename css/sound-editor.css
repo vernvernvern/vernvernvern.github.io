@@ -1,4 +1,4 @@
-/* Sound editor. Loads after soundboard.css, which holds the colours, fonts, screen and keys. */
+/* Sound editor. Loads after soundboard.css, which holds the colours, fonts, screen and keys. The image editor uses it too. */
 
 [hidden] {
   display: none !important;
@@ -429,7 +429,7 @@ summary.key::after {
   grid-column: 1 / -1;
 }
 
-#sounds {
+.list {
   height: 230px;
   margin: 0;
   padding: 0 10px;
@@ -441,7 +441,7 @@ summary.key::after {
   list-style: none;
 }
 
-#sounds button {
+.list button {
   display: flex;
   gap: 10px;
   justify-content: space-between;
@@ -459,16 +459,16 @@ summary.key::after {
   cursor: pointer;
 }
 
-#sounds button:hover,
-#sounds button:active {
+.list button:hover,
+.list button:active {
   background: #ffe08a;
 }
 
-#sounds button:focus-visible {
+.list button:focus-visible {
   outline: 4px solid #2456d6;
 }
 
-#sounds .type {
+.list .type {
   font-size: 0.875rem;
 }
 
@@ -544,7 +544,7 @@ summary.key::after {
     order: -1;
   }
 
-  #sounds {
+  .list {
     height: 330px;
   }
 

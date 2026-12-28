@@ -1,6 +1,6 @@
 ---
 # Add 1 for each change to the soundboard. The page shows this number, and browsers then load the new files.
-version: 9
+version: 10
 ---
 <!doctype html>
 <html lang="en">
@@ -29,6 +29,7 @@ version: 9
     <div class="corner">
       <span id="version" aria-label="Version {{ page.version }}" role="note">v{{ page.version }}</span>
       <a class="page-link" href="sound-editor.html">Sound editor</a>
+      <a class="page-link" href="image-editor.html">Image editor</a>
     </div>
   </header>
 
@@ -168,6 +169,7 @@ version: 9
       <label class="bar-button">Choose a file
         <input id="image-file" type="file" accept="image/*">
       </label>
+      <a class="bar-button" id="image-edit" href="image-editor.html">Edit this image</a>
       <button class="bar-button" type="button" id="image-reset">Original image</button>
       <button class="bar-button main-button" type="button" id="image-save">Save to site</button>
       <a class="bar-button" id="image-connect" href="sound-editor.html#github" hidden>Connect GitHub</a>
@@ -197,8 +199,10 @@ version: 9
     </div>
   </dialog>
 
+  <script src="js/soundboard-names.js?v={{ page.version }}"></script>
   <script src="js/soundboard.js?v={{ page.version }}"></script>
   <script src="js/soundboard-github.js?v={{ page.version }}"></script>
+  <script src="js/soundboard-pictures.js?v={{ page.version }}"></script>
   <script src="js/soundboard-images.js?v={{ page.version }}"></script>
   <script src="js/soundboard-keys.js?v={{ page.version }}"></script>
 </body>
