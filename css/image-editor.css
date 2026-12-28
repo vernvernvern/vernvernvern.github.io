@@ -36,7 +36,8 @@
 
 .two,
 .three,
-.four {
+.four,
+.five {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px 10px;
@@ -48,6 +49,29 @@
 
 .four {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: 8px;
+}
+
+.five .key {
+  padding-inline: 2px;
+  font-size: 0.875rem;
+}
+
+.size {
+  gap: 14px;
+}
+
+.size .volume {
+  flex: 1;
+}
+
+.size output {
+  display: inline;
+  font: inherit;
 }
 
 .four .key {

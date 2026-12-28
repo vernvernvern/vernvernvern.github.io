@@ -22,6 +22,8 @@
   let redo = [];
   let tool = 'crop';
   let mode = 'new';
+  let shape = 'round';  // the eraser
+  let pointer = null;   // where to show the outline of the eraser on the stage
   let frame = null;     // the crop frame, in pixels of the picture: { x, y, w, h }
   let view = { scale: 1, x: 0, y: 0 }; // where the picture is on the stage
   let fit = true;       // show all of the picture
@@ -132,8 +134,8 @@
     }
     pen.imageSmoothingEnabled = scale < 3; // show the pixels when they are large
     pen.imageSmoothingQuality = 'high';
-    pen.drawImage(shown, ...box);
-    if (mask && tool !== 'crop') {
+    pen.drawImage((drag && drag.canvas) || shown, ...box);
+    if (mask && tool !== 'crop' && tool !== 'eraser') {
       if (drawnMask !== mask) { overlay = drawMask(); drawnMask = mask; }
       pen.drawImage(overlay, ...box);
     }
@@ -141,6 +143,7 @@
 
     if (tool === 'crop') drawFrame(x + frame.x * scale, y + frame.y * scale, frame.w * scale, frame.h * scale, box);
     if (drag && drag.path) drawPath();
+    if (tool === 'eraser' && pointer) drawEraser();
   }
 
   function drawFrame(x, y, w, h, box) {
@@ -163,6 +166,21 @@
       pen.lineTo(cx, cy + dy * long);
     }
     pen.stroke();
+  }
+
+  // The outline shows exactly which pixels the eraser covers
+  function drawEraser() {
+    const box = eraserAt(toPixels(pointer));
+    const size = box.size * view.scale;
+    for (const [colour, width] of [['#fff', 4], ['#d9261c', 2]]) {
+      pen.beginPath();
+      const [x, y] = [view.x + box.x * view.scale, view.y + box.y * view.scale];
+      if (box.round) pen.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
+      else pen.rect(x, y, size, size);
+      pen.strokeStyle = colour;
+      pen.lineWidth = width;
+      pen.stroke();
+    }
   }
 
   function drawPath() {
@@ -189,10 +207,13 @@
     stage.classList.toggle('empty', !picture);
     $('length').textContent = picture ? `${picture.width} × ${picture.height}` : '';
     $('crop-tools').hidden = tool !== 'crop';
-    $('select-tools').hidden = tool === 'crop';
+    $('eraser-tools').hidden = tool !== 'eraser';
+    $('select-tools').hidden = tool === 'crop' || tool === 'eraser';
     $('range-field').hidden = tool !== 'colour';
     document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool));
     document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+    document.querySelectorAll('[data-shape]').forEach(b => b.setAttribute('aria-pressed', b.dataset.shape === shape));
+    $('size-text').textContent = `${$('size').value} px`;
     draw();
     $('undo').disabled = !undo.length;
     $('redo').disabled = !redo.length;
@@ -387,10 +408,12 @@
     box: 'Drag a box over the part',
     draw: 'Draw a line around the part',
     colour: 'Press a color in the image',
+    eraser: 'Drag over the part to erase it',
   };
   document.querySelectorAll('[data-tool]').forEach(button => button.addEventListener('click', () => {
     if (drag) return;
     tool = button.dataset.tool;
+    pointer = null;
     refresh();
     say(picture ? TOOL_HELP[tool] : 'Choose an image first');
   }));
@@ -398,6 +421,25 @@
     mode = button.dataset.mode;
     refresh();
   }));
+
+  document.querySelectorAll('[data-shape]').forEach(button => button.addEventListener('click', () => {
+    shape = button.dataset.shape;
+    showSize();
+  }));
+  document.querySelectorAll('[data-size]').forEach(button => button.addEventListener('click', () => {
+    $('size').value = Number($('size').value) + Number(button.dataset.size);
+    showSize();
+  }));
+  $('size').addEventListener('input', showSize);
+
+  // Shows the new eraser in the middle of the stage for a moment.
+  let sizeTimer = 0;
+  function showSize() {
+    pointer = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+    refresh();
+    clearTimeout(sizeTimer);
+    sizeTimer = setTimeout(() => { pointer = null; draw(); }, 1500);
+  }
 
   $('square').addEventListener('click', () => {
     if (!picture) return say('Choose an image first');
@@ -410,13 +452,15 @@
   // ---------- Press and drag on the picture ----------
 
   const pointers = new Map(); // the fingers on the stage
-  let drag = null;  // one finger: { path } for a selection, { grab, from, frame } for the crop frame
+  // One finger: { path } for a selection, { grab, from, frame } for the crop frame, { canvas, at, changed } for the eraser
+  let drag = null;
   let pinch = null; // two fingers
 
   function pointAt(event) {
     const box = stage.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
+  const toPixels = ({ x, y }) => ({ x: (x - view.x) / view.scale, y: (y - view.y) / view.scale }); // can be outside the picture
   const toPicture = ({ x, y }) => ({
     x: clamp((x - view.x) / view.scale, 0, picture.width),
     y: clamp((y - view.y) / view.scale, 0, picture.height),
@@ -461,7 +505,34 @@
     frame = { x, y, w, h };
   }
 
+  // The square of whole pixels that the eraser covers. In a square of 1 or 2 pixels there is no room for a circle.
+  function eraserAt({ x, y }) {
+    const size = Number($('size').value);
+    return { x: Math.round(x - size / 2), y: Math.round(y - size / 2), size, round: shape === 'round' && size > 2 };
+  }
+
+  // Erases from the last point to this one. The picture itself changes when the finger goes up.
+  function eraseTo(to) {
+    const context = drag.canvas.getContext('2d');
+    context.globalCompositeOperation = 'destination-out';
+    const from = drag.at || to;
+    const { size, round } = eraserAt(to);
+    const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / (round ? Math.max(1, size / 12) : 1)) || 1;
+    for (let i = drag.at ? 1 : 0; i <= steps; i++) {
+      const { x, y } = eraserAt({ x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps });
+      if (x + size <= 0 || y + size <= 0 || x >= picture.width || y >= picture.height) continue;
+      drag.changed = true;
+      if (round) {
+        context.beginPath();
+        context.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
+        context.fill();
+      } else context.fillRect(x, y, size, size);
+    }
+    drag.at = to;
+  }
+
   function startPinch() {
+    pointer = null;
     if (drag && drag.frame) ({ frame } = drag);
     drag = null; // the first finger was the start of a pinch
     const [a, b] = [...pointers.values()];
@@ -477,13 +548,23 @@
     else if (tool === 'crop') {
       const grab = grabAt(at);
       if (grab) drag = { grab, from: at, frame };
+    } else if (tool === 'eraser') {
+      clearTimeout(sizeTimer);
+      pointer = at;
+      drag = { canvas: canvasOf(picture), at: null, changed: false };
+      eraseTo(toPixels(at));
     } else drag = { path: [toPicture(at)], from: at };
     draw();
   });
 
   stage.addEventListener('pointermove', event => {
-    if (!pointers.has(event.pointerId)) return;
     const at = pointAt(event);
+    if (!pointers.has(event.pointerId)) {
+      if (tool !== 'eraser' || !picture || event.pointerType === 'touch') return;
+      clearTimeout(sizeTimer);
+      pointer = at; // a mouse shows the eraser before the press
+      return draw();
+    }
     pointers.set(event.pointerId, at);
     if (pinch) {
       const [a, b] = [...pointers.values()];
@@ -495,6 +576,9 @@
       drag.moved = drag.moved || Math.hypot(at.x - drag.from.x, at.y - drag.from.y) > 5;
       if (tool === 'colour') return;
       drag.path.push(toPicture(at));
+    } else if (drag && drag.canvas) {
+      pointer = at;
+      eraseTo(toPixels(at));
     } else if (drag) {
       dragFrame(at);
       $('message').textContent = `${frame.w} × ${frame.h}`;
@@ -539,12 +623,21 @@
     }
     const done = drag;
     drag = null;
-    if (done && done.path && event.type === 'pointerup') select(done.path, done.moved);
+    if (event.pointerType !== 'mouse') pointer = null;
+    if (done && done.changed && event.type === 'pointerup') {
+      apply({ picture: done.canvas.getContext('2d').getImageData(0, 0, picture.width, picture.height) });
+      say('Erased');
+    } else if (done && done.path && event.type === 'pointerup') select(done.path, done.moved);
     else if (done && done.frame && event.type === 'pointerup' && frame !== done.frame) say(`${frame.w} × ${frame.h}. Press Crop to frame`);
     refresh();
   }
   stage.addEventListener('pointerup', release);
   stage.addEventListener('pointercancel', release);
+  stage.addEventListener('pointerleave', () => {
+    if (drag) return;
+    pointer = null;
+    draw();
+  });
 
   stage.addEventListener('wheel', event => {
     if (!picture || !event.ctrlKey) return; // a pinch on a trackpad. Without ctrlKey, the wheel scrolls the page.
